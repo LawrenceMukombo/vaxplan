@@ -17,6 +17,15 @@ import { dispatchNotification } from "../services/uce";
 import { isAuthenticated, ensureDbUserFromSession } from "../auth";
 import { requireTenant } from "../auth/tenantResolver";
 import { requireDbUser } from "../auth/loadDbUser";
+import { requireAnyPermission } from "../routes";
+
+const requireSurveillanceWrite = requireAnyPermission([
+  "surveillance:manage",
+  "surveillance:edit",
+  "surveillance:create",
+  "reports:edit",
+  "admin:all",
+]);
 
 export const surveillanceRouter = Router();
 
@@ -39,7 +48,7 @@ surveillanceRouter.get("/templates", async (req: any, res) => {
   }
 });
 
-surveillanceRouter.post("/templates", async (req: any, res) => {
+surveillanceRouter.post("/templates", requireSurveillanceWrite, async (req: any, res) => {
   try {
     const parsed = insertVpdLinelistTemplateSchema.parse({
       ...req.body,
@@ -53,11 +62,12 @@ surveillanceRouter.post("/templates", async (req: any, res) => {
   }
 });
 
-surveillanceRouter.patch("/templates/:id", async (req: any, res) => {
+surveillanceRouter.patch("/templates/:id", requireSurveillanceWrite, async (req: any, res) => {
   try {
+    const { id: _id, tenantId: _tid, createdByUserId: _cb, createdAt: _ca, updatedAt: _ua, ...safeBody } = req.body || {};
     const [updated] = await db
       .update(vpdLinelistTemplates)
-      .set({ ...req.body, updatedAt: new Date() })
+      .set({ ...safeBody, updatedAt: new Date() })
       .where(
         and(
           eq(vpdLinelistTemplates.id, req.params.id),
@@ -76,7 +86,7 @@ surveillanceRouter.patch("/templates/:id", async (req: any, res) => {
   }
 });
 
-surveillanceRouter.delete("/templates/:id", async (req: any, res) => {
+surveillanceRouter.delete("/templates/:id", requireSurveillanceWrite, async (req: any, res) => {
   try {
     const [deleted] = await db
       .delete(vpdLinelistTemplates)
@@ -332,10 +342,10 @@ surveillanceRouter.post("/cases", async (req: any, res) => {
   }
 });
 
-surveillanceRouter.patch("/cases/:id", async (req: any, res) => {
+surveillanceRouter.patch("/cases/:id", requireSurveillanceWrite, async (req: any, res) => {
   try {
-    const updateData = { ...req.body, updatedAt: new Date() };
-    delete updateData.id;
+    const { id: _id, tenantId: _tid, createdByUserId: _cb, createdAt: _ca, updatedAt: _ua, ...safeBody } = req.body || {};
+    const updateData: Record<string, any> = { ...safeBody, updatedAt: new Date() };
     if (updateData.dateOfOnset) updateData.dateOfOnset = new Date(updateData.dateOfOnset);
     if (updateData.dateReported) updateData.dateReported = new Date(updateData.dateReported);
     if (updateData.investigationDate) updateData.investigationDate = new Date(updateData.investigationDate);
@@ -361,7 +371,7 @@ surveillanceRouter.patch("/cases/:id", async (req: any, res) => {
   }
 });
 
-surveillanceRouter.delete("/cases/:id", async (req: any, res) => {
+surveillanceRouter.delete("/cases/:id", requireSurveillanceWrite, async (req: any, res) => {
   try {
     const [deleted] = await db
       .delete(surveillanceCases)
@@ -404,7 +414,7 @@ surveillanceRouter.get("/cases/:caseId/samples", async (req: any, res) => {
   }
 });
 
-surveillanceRouter.post("/cases/:caseId/samples", async (req: any, res) => {
+surveillanceRouter.post("/cases/:caseId/samples", requireSurveillanceWrite, async (req: any, res) => {
   try {
     const [parentCase] = await db
       .select({ id: surveillanceCases.id })
@@ -422,7 +432,7 @@ surveillanceRouter.post("/cases/:caseId/samples", async (req: any, res) => {
   }
 });
 
-surveillanceRouter.patch("/samples/:id", async (req: any, res) => {
+surveillanceRouter.patch("/samples/:id", requireSurveillanceWrite, async (req: any, res) => {
   try {
     const [existing] = await db
       .select({ id: labSamples.id })
@@ -439,9 +449,10 @@ surveillanceRouter.patch("/samples/:id", async (req: any, res) => {
       return res.status(404).json({ message: "Lab sample not found or access denied" });
     }
 
+    const { id: _id, caseId: _cid, createdAt: _ca, updatedAt: _ua, ...safeBody } = req.body || {};
     const [updated] = await db
       .update(labSamples)
-      .set({ ...req.body, updatedAt: new Date() })
+      .set({ ...safeBody, updatedAt: new Date() })
       .where(eq(labSamples.id, req.params.id))
       .returning();
 
@@ -451,7 +462,7 @@ surveillanceRouter.patch("/samples/:id", async (req: any, res) => {
   }
 });
 
-surveillanceRouter.delete("/samples/:id", async (req: any, res) => {
+surveillanceRouter.delete("/samples/:id", requireSurveillanceWrite, async (req: any, res) => {
   try {
     const [existing] = await db
       .select({ id: labSamples.id })

@@ -1,6 +1,6 @@
 import type { Request, Response, NextFunction, RequestHandler } from "express";
 import { storage } from "../storage";
-import { log } from "../index";
+import { log } from "../logger";
 
 declare global {
   namespace Express {
@@ -124,6 +124,13 @@ export const tenantContext: RequestHandler = async (req, _res, next) => {
   // above. Checking session.tenantId before the override would cause a super-
   // admin who has switched tenants to always fall back to their home tenant.
   if (req.session.tenantId) {
+    // Defense-in-depth: verify session.tenantId matches the user's home tenant
+    // for non-platform-admin accounts so stale/forged session tenantIds cannot leak across tenants.
+    const sessionUserTenantId = (req.user as any)?.tenantId;
+    const sessionIsPlatformAdmin = Boolean((req.user as any)?.isPlatformAdmin);
+    if (!sessionIsPlatformAdmin && sessionUserTenantId && req.session.tenantId !== sessionUserTenantId) {
+      req.session.tenantId = sessionUserTenantId;
+    }
     req.tenantId = req.session.tenantId;
     return next();
   }

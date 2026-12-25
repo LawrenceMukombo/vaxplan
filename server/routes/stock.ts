@@ -8,7 +8,7 @@ import { isAuthenticated } from "../auth";
 import { requireTenant } from "../auth/tenantResolver";
 import { requireDbUser } from "../auth/loadDbUser";
 import { safeErrorMessage } from "../errorUtils";
-import { logAudit, getGeoScope, recordInGeoScope } from "../routes";
+import { logAudit, getGeoScope, recordInGeoScope, requireAnyPermission } from "../routes";
 
 export const stockRouter = Router();
 const auth = [isAuthenticated, requireTenant, requireDbUser] as const;
@@ -160,7 +160,11 @@ stockRouter.post("/transaction", isAuthenticated, requireTenant, loadRole, async
 });
 
 // POST /api/stock/transfer — Atomically record a paired issue (source) + receipt (dest)
-stockRouter.post("/transfer", isAuthenticated, requireTenant, async (req: any, res) => {
+stockRouter.post(
+  "/transfer",
+  ...auth,
+  requireAnyPermission(["stock:manage", "stock:edit", "stock:create", "admin:all"]),
+  async (req: any, res) => {
   try {
     const transferSchema = z.object({
       sourceFacilityId: z.number().int().positive(),
@@ -177,6 +181,10 @@ stockRouter.post("/transfer", isAuthenticated, requireTenant, async (req: any, r
     const parsed = transferSchema.parse(req.body);
     if (parsed.sourceFacilityId === parsed.destFacilityId) {
       return res.status(400).json({ message: "Source and destination facilities must differ" });
+    }
+    const scope = await getGeoScope(req.dbUser, req.tenantId);
+    if (scope && (!recordInGeoScope(scope, { facilityId: parsed.sourceFacilityId }) || !recordInGeoScope(scope, { facilityId: parsed.destFacilityId }))) {
+      return res.status(403).json({ message: "Forbidden: one or both facilities are outside your geographic scope" });
     }
     const sourceName = parsed.sourceFacilityName ?? `Facility ${parsed.sourceFacilityId}`;
     const destName = parsed.destFacilityName ?? `Facility ${parsed.destFacilityId}`;

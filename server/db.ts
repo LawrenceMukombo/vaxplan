@@ -25,7 +25,18 @@ if (
   connString += connString.includes("?") ? "&sslmode=require" : "?sslmode=require";
 }
 
-export const pool = new Pool({ connectionString: connString });
+const poolMax = Number(process.env.DB_POOL_MAX) || 20;
+const poolIdleMs = Number(process.env.DB_POOL_IDLE_TIMEOUT_MS) || 30_000;
+const poolConnMs = Number(process.env.DB_POOL_CONN_TIMEOUT_MS) || 10_000;
+const statementTimeoutMs = Number(process.env.DB_STATEMENT_TIMEOUT_MS) || 30_000;
+
+export const pool = new Pool({
+  connectionString: connString,
+  max: poolMax,
+  idleTimeoutMillis: poolIdleMs,
+  connectionTimeoutMillis: poolConnMs,
+  statement_timeout: statementTimeoutMs,
+});
 
 // Prevent unhandled pool errors from crashing the process.
 // These happen when an idle client in the pool loses its connection

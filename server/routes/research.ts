@@ -140,24 +140,31 @@ researchRouter.post(
         _fs.mkdirSync(researchDir, { recursive: true });
       } catch {}
 
-      // 500 MB cap – large enough for research datasets and APK packages
+      // Stream uploads directly to disk with a 50 MB cap (prevents RAM OOM DoS)
       const upload = _multer({
-        storage: _multer.memoryStorage(),
-        limits: { fileSize: 500 * 1024 * 1024 }, // 500 MB
+        storage: _multer.diskStorage({
+          destination: (_req, _file, cb) => cb(null, researchDir),
+          filename: (_req, file, cb) => {
+            const ext = resolveExt(file);
+            const rand = _crypto.randomBytes(8).toString("hex");
+            cb(null, `res-${Date.now()}-${rand}${ext}`);
+          },
+        }),
+        limits: { fileSize: 50 * 1024 * 1024 }, // 50 MB
         fileFilter: (_req, file, cb) => {
           const orig = (file.originalname || "").toLowerCase();
-          // Explicitly reject executable / script extensions
-          const dangerous = [".exe", ".bat", ".cmd", ".sh", ".bin", ".msi", ".dll", ".ps1", ".vbs", ".js", ".mjs", ".scr", ".com"];
+          // Explicitly reject executable / script / mobile binary extensions
+          const dangerous = [".exe", ".bat", ".cmd", ".sh", ".bin", ".msi", ".dll", ".ps1", ".vbs", ".js", ".mjs", ".scr", ".com", ".apk"];
           if (dangerous.some((ext) => orig.endsWith(ext))) {
-            return cb(new Error("Executable and binary script uploads are forbidden."));
+            return cb(new Error("Executable and binary package uploads are forbidden."));
           }
           if (ALLOWED_MIME[file.mimetype]) return cb(null, true);
-          const ok = [".apk", ".zip", ".7z", ".tar", ".gz",
+          const ok = [".zip", ".7z", ".tar", ".gz",
             ".json", ".geojson", ".mp4", ".pdf", ".docx", ".xlsx", ".pptx", ".csv", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".txt"];
           if (ok.some((e) => orig.endsWith(e))) return cb(null, true);
           cb(new Error(
             "Unsupported file format. Allowed: PDF, DOCX, XLSX, PPTX, CSV, TXT, " +
-            "PNG, JPG, WEBP, ZIP, 7Z, APK, MP4, JSON, GeoJSON."
+            "PNG, JPG, WEBP, ZIP, 7Z, MP4, JSON, GeoJSON."
           ));
         },
       }).single("file");
@@ -170,13 +177,34 @@ researchRouter.post(
           return res.status(400).json({ message: "No file uploaded" });
         }
 
-        const ext = resolveExt(req.file);
-        const rand = _crypto.randomBytes(8).toString("hex");
-        const filename = `res-${Date.now()}-${rand}${ext}`;
-        const fullPath = _path.join(researchDir, filename);
+        // Verify magic bytes for binary document/image formats to prevent MIME spoofing
+        const fullPath = req.file.path;
+        const ext = _path.extname(req.file.filename).toLowerCase();
+        try {
+          const fd = await _fs.promises.open(fullPath, "r");
+          const header = Buffer.alloc(12);
+          await fd.read(header, 0, 12, 0);
+          await fd.close();
 
-        await _fs.promises.writeFile(fullPath, req.file.buffer);
-        const url = `/uploads/research/${filename}`;
+          const magicOk =
+            ext === ".pdf" ? header.subarray(0, 4).toString("ascii") === "%PDF" :
+            ext === ".png" ? header[0] === 0x89 && header[1] === 0x50 && header[2] === 0x4e && header[3] === 0x47 :
+            (ext === ".jpg" || ext === ".jpeg") ? header[0] === 0xff && header[1] === 0xd8 && header[2] === 0xff :
+            ext === ".gif" ? header.subarray(0, 3).toString("ascii") === "GIF" :
+            ext === ".webp" ? header.subarray(0, 4).toString("ascii") === "RIFF" && header.subarray(8, 12).toString("ascii") === "WEBP" :
+            (ext === ".zip" || ext === ".docx" || ext === ".xlsx" || ext === ".pptx") ? header[0] === 0x50 && header[1] === 0x4b :
+            true;
+
+          if (!magicOk) {
+            await _fs.promises.unlink(fullPath).catch(() => {});
+            return res.status(400).json({ message: `File contents do not match the declared ${ext} format.` });
+          }
+        } catch {
+          await _fs.promises.unlink(fullPath).catch(() => {});
+          return res.status(400).json({ message: "Failed to validate uploaded file signature." });
+        }
+
+        const url = `/uploads/research/${req.file.filename}`;
 
         res.json({
           url,

@@ -10,7 +10,7 @@ import {
   sessionPlans,
   districts,
 } from "@shared/schema";
-import { log } from "../index";
+import { log } from "../logger";
 import { isAuthenticated } from "../auth";
 import { requireTenant } from "../auth/tenantResolver";
 
@@ -20,44 +20,48 @@ import { requireTenant } from "../auth/tenantResolver";
  * Spatial Gap Analysis:
  * Isolates settlement footprints that lie beyond active facility catchments and outreach zones.
  */
-export async function calculateSpatialGaps(districtId: number, radiusKm: number = 5.0) {
+export async function calculateSpatialGaps(districtId: number, tenantId: string, radiusKm: number = 5.0) {
   try {
     const [districtRow] = await db
       .select()
       .from(districts)
-      .where(eq(districts.id, districtId))
+      .where(and(eq(districts.id, districtId), eq(districts.tenantId, tenantId)))
       .limit(1);
 
     if (!districtRow) {
       return { gaps: [], totalSettlements: 0, servedSettlements: 0 };
     }
 
-    // 1. Fetch all settlements for the district using districtName
+    // 1. Fetch all settlements for the district scoped to tenant
     const allSettlements = await db
       .select()
       .from(settlementsMaster)
-      .where(eq(settlementsMaster.districtName, districtRow.name));
+      .where(and(eq(settlementsMaster.districtName, districtRow.name), eq(settlementsMaster.tenantId, tenantId)));
 
     if (allSettlements.length === 0) {
       return { gaps: [], totalSettlements: 0, servedSettlements: 0 };
     }
 
-    // 2. Fetch all facilities in the district to establish base service catchments
+    // 2. Fetch all facilities in the district scoped to tenant
     const activeFacilities = await db
       .select()
       .from(facilities)
-      .where(eq(facilities.districtId, districtId));
+      .where(and(eq(facilities.districtId, districtId), eq(facilities.tenantId, tenantId)));
 
-    // 3. Fetch active planned outreach session points in the district
-    const plannedOutposts = await db
-      .select()
-      .from(sessionPlans)
-      .where(
-        and(
-          eq(sessionPlans.facilityId, activeFacilities[0]?.id || 0),
-          eq(sessionPlans.status, "planned")
-        )
-      );
+    // 3. Fetch active planned outreach session points across district facilities scoped to tenant
+    const facilityIds = activeFacilities.map((f) => f.id);
+    const plannedOutposts = facilityIds.length > 0
+      ? await db
+          .select()
+          .from(sessionPlans)
+          .where(
+            and(
+              inArray(sessionPlans.facilityId, facilityIds),
+              eq(sessionPlans.tenantId, tenantId),
+              eq(sessionPlans.status, "planned")
+            )
+          )
+      : [];
 
     const servedSet = new Set<number>();
     const gaps: any[] = [];
@@ -148,9 +152,9 @@ export async function calculateSpatialGaps(districtId: number, radiusKm: number 
  * DBSCAN-Inspired Spatial Clustering for Zero-Dose Hotspots:
  * Groups unserved settlements/building coordinate pins into dense community clusters.
  */
-export async function runDBSCANHotspots(districtId: number, epsKm: number = 1.0, minPoints: number = 3) {
+export async function runDBSCANHotspots(districtId: number, tenantId: string, epsKm: number = 1.0, minPoints: number = 3) {
   try {
-    const { gaps } = await calculateSpatialGaps(districtId, 5.0);
+    const { gaps } = await calculateSpatialGaps(districtId, tenantId, 5.0);
 
     if (gaps.length === 0) return { clusters: [] };
 
@@ -328,19 +332,28 @@ export function registerRemoteSensingRoutes(app: Express) {
   // 1. Spatial Gap Analysis API
   app.get("/api/remote-sensing/gaps", isAuthenticated, requireTenant, async (req: any, res) => {
     try {
+      const tenantId = req.tenantId as string;
       const districtId = req.query.districtId ? parseInt(req.query.districtId as string, 10) : null;
       if (!districtId) {
-        // Fallback to first available district in db
-        const [firstDistrict] = await db.select().from(districts).limit(1);
+        // Fallback to first available district in the caller's tenant
+        const [firstDistrict] = await db
+          .select()
+          .from(districts)
+          .where(eq(districts.tenantId, tenantId))
+          .limit(1);
         if (!firstDistrict) return res.json({ gaps: [] });
-        const result = await calculateSpatialGaps(firstDistrict.id, 5.0);
+        const result = await calculateSpatialGaps(firstDistrict.id, tenantId, 5.0);
         return res.json({ ...result, districtId: firstDistrict.id, districtName: firstDistrict.name });
       }
 
-      const [districtRow] = await db.select().from(districts).where(eq(districts.id, districtId)).limit(1);
+      const [districtRow] = await db
+        .select()
+        .from(districts)
+        .where(and(eq(districts.id, districtId), eq(districts.tenantId, tenantId)))
+        .limit(1);
       if (!districtRow) return res.status(404).json({ message: "District not found" });
 
-      const result = await calculateSpatialGaps(districtId, 5.0);
+      const result = await calculateSpatialGaps(districtId, tenantId, 5.0);
       res.json({ ...result, districtId, districtName: districtRow.name });
     } catch (err: any) {
       res.status(500).json({ message: safeErrorMessage(err, "Spatial gap calculations failed") });
@@ -350,6 +363,7 @@ export function registerRemoteSensingRoutes(app: Express) {
   // 2. DBSCAN Zero-Dose Hotspots API
   app.get("/api/remote-sensing/hotspots", isAuthenticated, requireTenant, async (req: any, res) => {
     try {
+      const tenantId = req.tenantId as string;
       const districtId = req.query.districtId ? parseInt(req.query.districtId as string, 10) : null;
       const eps = req.query.eps ? parseFloat(req.query.eps as string) : 1.0;
       const minPoints = req.query.minPoints ? parseInt(req.query.minPoints as string, 10) : 3;
@@ -358,17 +372,25 @@ export function registerRemoteSensingRoutes(app: Express) {
       let targetDistrictName = "";
 
       if (!targetDistrictId) {
-        const [firstDistrict] = await db.select().from(districts).limit(1);
+        const [firstDistrict] = await db
+          .select()
+          .from(districts)
+          .where(eq(districts.tenantId, tenantId))
+          .limit(1);
         if (!firstDistrict) return res.json({ clusters: [] });
         targetDistrictId = firstDistrict.id;
         targetDistrictName = firstDistrict.name;
       } else {
-        const [districtRow] = await db.select().from(districts).where(eq(districts.id, targetDistrictId)).limit(1);
+        const [districtRow] = await db
+          .select()
+          .from(districts)
+          .where(and(eq(districts.id, targetDistrictId), eq(districts.tenantId, tenantId)))
+          .limit(1);
         if (!districtRow) return res.status(404).json({ message: "District not found" });
         targetDistrictName = districtRow.name;
       }
 
-      const result = await runDBSCANHotspots(targetDistrictId as number, eps, minPoints);
+      const result = await runDBSCANHotspots(targetDistrictId as number, tenantId, eps, minPoints);
       res.json({ ...result, districtId: targetDistrictId as number, districtName: targetDistrictName, epsKm: eps, minPoints });
     } catch (err: any) {
       res.status(500).json({ message: safeErrorMessage(err, "Hotspot clustering calculations failed") });

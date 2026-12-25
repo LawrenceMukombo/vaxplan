@@ -12,7 +12,7 @@
  *   POST /api/sync/batch even when the page/PWA is closed.
  */
 
-const CACHE_VERSION = "vaxplan-v9";
+const CACHE_VERSION = "vaxplan-v10";
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const TILES_CACHE = `${CACHE_VERSION}-tiles`;
 const API_CACHE = `${CACHE_VERSION}-api`;
@@ -112,6 +112,17 @@ self.addEventListener("fetch", (event) => {
   if (event.request.method !== "GET") return;
   if (url.protocol !== "http:" && url.protocol !== "https:") return;
 
+  // Never intercept Vite dev tooling, HMR, internal modules, or source files
+  if (
+    url.pathname.startsWith("/@") ||
+    url.pathname.startsWith("/src/") ||
+    url.pathname.startsWith("/node_modules/") ||
+    url.pathname.includes("vite-hmr") ||
+    url.searchParams.has("import")
+  ) {
+    return;
+  }
+
   if (TILE_HOSTS.some((h) => url.hostname.includes(h))) {
     event.respondWith(tileStrategy(event.request));
     return;
@@ -122,11 +133,16 @@ self.addEventListener("fetch", (event) => {
     // is the single source of truth for offline writes.
     return;
   }
-  if (url.pathname.match(/\.(js|css|png|jpg|svg|ico|woff2?|ttf)$/)) {
+  if (url.pathname.match(/\.(js|css|png|jpg|jpeg|svg|ico|woff2?|ttf|webp|webmanifest|json|map|ts|tsx|jsx)$/)) {
     event.respondWith(cacheFirst(event.request, STATIC_CACHE));
     return;
   }
-  event.respondWith(navigationStrategy(event.request));
+
+  // Only route explicit HTML page navigations through navigationStrategy
+  if (event.request.mode === "navigate" || (event.request.headers.get("accept") && event.request.headers.get("accept").includes("text/html"))) {
+    event.respondWith(navigationStrategy(event.request));
+    return;
+  }
 });
 
 async function cacheFirst(request, cacheName) {
@@ -167,10 +183,14 @@ async function navigationStrategy(request) {
   try {
     const response = await fetch(request);
     if (response && response.ok) {
-      const cache = await caches.open(STATIC_CACHE);
-      await cache.put(request, response.clone());
-      await cache.put("/index.html", response.clone());
-      await cache.put("/", response.clone());
+      const contentType = response.headers.get("content-type") || "";
+      // Only cache genuine HTML documents as index.html / root
+      if (contentType.includes("text/html")) {
+        const cache = await caches.open(STATIC_CACHE);
+        await cache.put(request, response.clone());
+        await cache.put("/index.html", response.clone());
+        await cache.put("/", response.clone());
+      }
     }
     return response;
   } catch {
@@ -252,12 +272,24 @@ async function acquireWorkerOutboxLease(db) {
       getReq.onsuccess = () => {
         const now = Date.now();
         const current = getReq.result?.value;
-        const expiresAt = current ? Number(current.split(":")[1]) : 0;
+        let expiresAt = 0;
+        if (typeof current === "string" && current) {
+          try {
+            const parsed = JSON.parse(current);
+            expiresAt = Number(parsed?.expiresAt) || 0;
+          } catch {
+            // Backward compatibility with legacy "sw:<timestamp>" format
+            expiresAt = Number(current.split(":")[1]) || 0;
+          }
+        }
         if (current && expiresAt > now) {
           resolve(false);
           return;
         }
-        const leaseVal = `sw:${now + OUTBOX_LEASE_TTL_MS}`;
+        const leaseVal = JSON.stringify({
+          ownerId: "sw",
+          expiresAt: now + OUTBOX_LEASE_TTL_MS,
+        });
         store.put({ key: OUTBOX_LEASE_KEY, value: leaseVal });
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
@@ -300,17 +332,19 @@ async function drainOutbox() {
     const pending = items.filter((i) => i.retries < MAX_RETRIES);
     if (pending.length === 0) return;
 
-    await notifyClients("OUTBOX_FLUSH_START", { count: pending.length });
+    await notifyClients("OUTBOX_SYNC_STARTED", { count: pending.length });
 
     const payload = {
-      items: pending.map((item) => ({
-        outboxId: item.id,
+      mutations: pending.map((item) => ({
+        id: item.id,
         tenantId: item.tenantId,
         entityType: item.entityType,
         method: item.method,
         url: item.url,
-        body: item.body ? JSON.parse(item.body) : undefined,
+        body: typeof item.body === "string" ? item.body : (item.body != null ? JSON.stringify(item.body) : undefined),
         localId: item.localId,
+        serverId: item.serverId,
+        retries: item.retries || 0,
       })),
     };
 
@@ -321,7 +355,7 @@ async function drainOutbox() {
     });
 
     if (!res.ok) {
-      await notifyClients("OUTBOX_FLUSH_ERROR", { status: res.status });
+      await notifyClients("OUTBOX_SYNC_FINISHED", { status: res.status, error: true });
       return;
     }
 
@@ -333,10 +367,11 @@ async function drainOutbox() {
     const conflictStore = tx.objectStore(CONFLICT_STORE);
 
     for (const r of results) {
+      const targetId = r.outboxId ?? r.id;
       if (r.success) {
-        outboxStore.delete(r.outboxId);
+        outboxStore.delete(targetId);
       } else {
-        const item = pending.find((i) => i.id === r.outboxId);
+        const item = pending.find((i) => i.id === targetId);
         if (item) {
           item.retries += 1;
           item.lastError = r.error;
@@ -345,9 +380,16 @@ async function drainOutbox() {
               tenantId: item.tenantId,
               entityType: item.entityType,
               entityId: item.localId || String(item.id),
+              localId: item.localId,
+              attemptedPayload: JSON.stringify({
+                method: item.method,
+                url: item.url,
+                body: item.body,
+              }),
               clientValue: item.body || "",
               serverValue: JSON.stringify({ error: r.error }),
-              resolvedAt: Date.now(),
+              resolved: false,
+              createdAt: Date.now(),
             });
           }
           outboxStore.put(item);
@@ -360,9 +402,9 @@ async function drainOutbox() {
       tx.onerror = reject;
     });
 
-    await notifyClients("OUTBOX_FLUSH_COMPLETE", { results });
+    await notifyClients("OUTBOX_SYNC_FINISHED", { results });
   } catch (err) {
-    await notifyClients("OUTBOX_FLUSH_ERROR", { message: err.message });
+    await notifyClients("OUTBOX_SYNC_FINISHED", { error: true, message: err.message });
   } finally {
     await releaseWorkerOutboxLease(db);
     db.close();

@@ -100,8 +100,14 @@ export async function isOnline(): Promise<boolean> {
   }
 
   if (isElectron()) {
-    // Electron's preload doesn't expose a one-shot check, fall back to navigator.onLine
-    // (the main process pushes updates via IPC so this is only used during init)
+    try {
+      const api = (window as any).electronAPI;
+      if (typeof api?.isOnline === "function") {
+        return await api.isOnline();
+      }
+    } catch {
+      // fall back to navigator.onLine
+    }
     return navigator.onLine;
   }
 

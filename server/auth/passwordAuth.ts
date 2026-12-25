@@ -1,8 +1,8 @@
 import type { Express, Request, Response, RequestHandler } from "express";
 import bcrypt from "bcryptjs";
-import { eq } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 import { db } from "../db";
-import { users } from "@shared/schema";
+import { users, deviceTokens } from "@shared/schema";
 import { storage } from "../storage";
 import { isAuthenticated } from "../auth";
 import { tenantContext } from "./tenantResolver";
@@ -14,6 +14,15 @@ import {
 
 const BCRYPT_ROUNDS = 12;
 const MIN_PASSWORD_LEN = 8;
+const MAX_PASSWORD_BYTES = 72;
+
+async function revokeUserDeviceTokens(userId: string): Promise<void> {
+  try {
+    await db.update(deviceTokens).set({ revokedAt: new Date() }).where(and(eq(deviceTokens.userId, userId), isNull(deviceTokens.revokedAt)));
+  } catch (err) {
+    console.warn("[password-auth] failed to revoke device tokens:", err);
+  }
+}
 
 // Dummy bcrypt hash used to equalize timing on failure paths (no user, no
 // password set, etc.) so attackers can't distinguish "user exists" from
@@ -209,13 +218,7 @@ export function registerPasswordAuthRoutes(app: Express) {
       if (!dbUser) {
         const globalUser = (await storage.getUserByEmail(emailRaw)) ||
           (normalizedEmail !== emailRaw ? await storage.getUserByEmail(normalizedEmail) : undefined);
-        if (
-          globalUser &&
-          (globalUser.isPlatformAdmin ||
-            globalUser.role === "national_admin" ||
-            (Array.isArray(globalUser.roles) && globalUser.roles.includes("national_admin")) ||
-            (globalUser.role as string) === "super_admin")
-        ) {
+        if (globalUser && globalUser.isPlatformAdmin === true) {
           dbUser = globalUser;
         }
       }
@@ -232,7 +235,7 @@ export function registerPasswordAuthRoutes(app: Express) {
 
       await clearAttempts(key);
 
-      const userTenantId = tenantId || dbUser.tenantId || "";
+      const userTenantId = dbUser.isPlatformAdmin ? (tenantId || dbUser.tenantId || "") : (dbUser.tenantId || "");
       const sessionUser = await buildSessionUser(dbUser, userTenantId);
 
       // Regenerate session ID to defeat fixation, and clear any prior
@@ -447,7 +450,9 @@ export function registerPasswordAuthRoutes(app: Express) {
       }
 
       const hash = await hashPassword(newPassword);
+      if (Buffer.byteLength(newPassword, "utf8") > MAX_PASSWORD_BYTES) { return res.status(400).json({ message: `Password must be at most ${MAX_PASSWORD_BYTES} bytes.` }); }
       await db.update(users).set({ passwordHash: hash, updatedAt: new Date() }).where(eq(users.id, target.id));
+      await revokeUserDeviceTokens(target.id);
 
       const clientIp =
         (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ||
@@ -516,7 +521,9 @@ export function registerPasswordAuthRoutes(app: Express) {
       }
 
       const hash = await hashPassword(newPassword);
+      if (Buffer.byteLength(newPassword, "utf8") > MAX_PASSWORD_BYTES) { return res.status(400).json({ message: `Password must be at most ${MAX_PASSWORD_BYTES} bytes.` }); }
       await db.update(users).set({ passwordHash: hash, updatedAt: new Date() }).where(eq(users.id, caller.id));
+      await revokeUserDeviceTokens(caller.id);
 
       const clientIp =
         (req.headers["x-forwarded-for"] as string)?.split(",")[0]?.trim() ||

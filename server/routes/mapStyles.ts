@@ -109,13 +109,15 @@ mapStylesRouter.get("/health", async (_req, res) => {
     }
   } catch (err: any) {
     postgisReady = false;
-    postgisVersion = `Error: ${err?.message || "PostGIS extension check failed"}`;
+    postgisVersion = process.env.NODE_ENV === "production"
+      ? "unavailable"
+      : `Error: ${err?.message || "PostGIS extension check failed"}`;
   }
 
   const responseTimeMs = Date.now() - startTime;
 
-  res.json({
-    success: true,
+  res.status(postgisReady ? 200 : 503).json({
+    success: postgisReady,
     service: "vaxplan-gis-infrastructure",
     status: postgisReady ? "healthy" : "degraded",
     timestamp: new Date().toISOString(),

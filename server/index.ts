@@ -11,6 +11,7 @@ try {
   // .env file is optional - silently skip if not present (e.g. production with real env vars)
 }
 import express, { type Request, Response, NextFunction } from "express";
+import crypto from "crypto";
 import fs from "fs";
 import path from "path";
 import compression from "compression";
@@ -19,7 +20,8 @@ import { serveStatic } from "./static";
 import { createServer } from "http";
 import { getSession } from "./auth";
 import { isInternalError } from "./errorUtils";
-import { setupRealtime, realtimeBroadcastMiddleware } from "./services/realtime";
+import { setupRealtime, realtimeBroadcastMiddleware, closeRealtime } from "./services/realtime";
+import { redactSensitiveFields } from "./logger";
 import { startPopulationRefreshScheduler } from "./jobs/populationRefresh";
 import { startSessionArchiveScheduler } from "./jobs/sessionArchive";
 import { startStockAlertDigestScheduler } from "./jobs/stockAlertDigest";
@@ -76,6 +78,7 @@ declare module "http" {
     rawBody: unknown;
   }
 }
+app.disable("x-powered-by");
 app.set("trust proxy", 1);
 // Enforce HTTPS in production
 app.use((req, res, next) => {
@@ -89,6 +92,7 @@ app.use((_req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "SAMEORIGIN");
   res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=(self)");
   if (process.env.NODE_ENV === "production") {
     res.setHeader("Strict-Transport-Security", "max-age=31536000; includeSubDomains");
   }
@@ -120,7 +124,127 @@ app.use(
 );
 app.use(express.urlencoded({ extended: false, limit: "5mb" }));
 
-// ─── Health Check ────────────────────────────────────────────────────────────
+// --- Correlation ID & Lightweight Operational Metrics ---
+const metricsCounters = {
+  requestsTotal: 0,
+  errors5xxTotal: 0,
+  rateLimitedTotal: 0,
+};
+
+app.use((req, res, next) => {
+  const incomingId = req.headers["x-request-id"];
+  const requestId =
+    typeof incomingId === "string" && incomingId.trim().length > 0 && incomingId.length <= 128
+      ? incomingId.trim()
+      : crypto.randomUUID();
+  (req as any).requestId = requestId;
+  res.setHeader("X-Request-Id", requestId);
+  res.on("finish", () => {
+    metricsCounters.requestsTotal += 1;
+    if (res.statusCode >= 500) metricsCounters.errors5xxTotal += 1;
+  });
+  next();
+});
+
+// --- Lightweight Sliding-Window Rate Limiter for Sensitive API Paths ---
+const sensitiveRateBuckets = new Map<string, { count: number; resetAt: number }>();
+app.use((req, res, next) => {
+  const p = req.path;
+  let limit = 0;
+  let windowMs = 15 * 60 * 1000;
+  if (p === "/api/auth/change-password" || p === "/api/sso/discover") {
+    limit = 20;
+  } else if (p.startsWith("/api/ai/")) {
+    limit = 60;
+  } else if (p === "/api/research/upload") {
+    limit = 30;
+  }
+  if (limit === 0) return next();
+
+  const ip = String(req.ip || req.socket?.remoteAddress || "unknown");
+  const key = `${ip}:${p.split("/").slice(0, 4).join("/")}`;
+  const now = Date.now();
+  const bucket = sensitiveRateBuckets.get(key);
+  if (!bucket || now > bucket.resetAt) {
+    sensitiveRateBuckets.set(key, { count: 1, resetAt: now + windowMs });
+    return next();
+  }
+  if (bucket.count >= limit) {
+    metricsCounters.rateLimitedTotal += 1;
+    return res.status(429).json({ message: "Too many requests. Please try again later." });
+  }
+  bucket.count += 1;
+  next();
+});
+
+// ─── Health, Readiness & Metrics Probes ──────────────────────────────────────
+// Fast liveness probe (no external dependencies)
+app.get("/healthz", (_req, res) => {
+  res.json({ status: "alive", uptimeSeconds: Math.floor(process.uptime()), timestamp: new Date().toISOString() });
+});
+
+// Readiness probe (verifies PostgreSQL and optional Redis)
+app.get("/readyz", async (_req, res) => {
+  try {
+    const { checkDbHealth } = await import("./db");
+    const dbOk = await checkDbHealth();
+    let redisOk = true;
+    if (process.env.REDIS_URL?.trim()) {
+      try {
+        const Redis = (await import("ioredis")).default;
+        const r = new Redis(process.env.REDIS_URL, { maxRetriesPerRequest: 1, connectTimeout: 2000, lazyConnect: true });
+        await r.connect();
+        await r.ping();
+        r.disconnect();
+      } catch {
+        redisOk = false;
+      }
+    }
+    const ready = dbOk && redisOk;
+    res.status(ready ? 200 : 503).json({
+      status: ready ? "ready" : "not_ready",
+      checks: { database: dbOk ? "ok" : "error", redis: process.env.REDIS_URL?.trim() ? (redisOk ? "ok" : "error") : "disabled" },
+      timestamp: new Date().toISOString(),
+    });
+  } catch {
+    res.status(503).json({ status: "not_ready" });
+  }
+});
+
+// Prometheus text exposition metrics (restricted to loopback in production)
+app.get("/metrics", (req, res) => {
+  const ip = String(req.ip || req.socket?.remoteAddress || "");
+  const isLoopback = ip === "127.0.0.1" || ip === "::1" || ip === "::ffff:127.0.0.1";
+  if (process.env.NODE_ENV === "production" && !isLoopback && !(req as any).user?.isPlatformAdmin) {
+    return res.status(403).send("Forbidden");
+  }
+  const mem = process.memoryUsage();
+  res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
+  res.send(
+    [
+      "# HELP vaxplan_http_requests_total Total HTTP requests handled",
+      "# TYPE vaxplan_http_requests_total counter",
+      `vaxplan_http_requests_total ${metricsCounters.requestsTotal}`,
+      "# HELP vaxplan_http_errors_5xx_total Total 5xx HTTP responses",
+      "# TYPE vaxplan_http_errors_5xx_total counter",
+      `vaxplan_http_errors_5xx_total ${metricsCounters.errors5xxTotal}`,
+      "# HELP vaxplan_http_rate_limited_total Total 429 rate-limited requests",
+      "# TYPE vaxplan_http_rate_limited_total counter",
+      `vaxplan_http_rate_limited_total ${metricsCounters.rateLimitedTotal}`,
+      "# HELP vaxplan_process_rss_bytes Resident set size in bytes",
+      "# TYPE vaxplan_process_rss_bytes gauge",
+      `vaxplan_process_rss_bytes ${mem.rss}`,
+      "# HELP vaxplan_process_heap_used_bytes V8 heap used in bytes",
+      "# TYPE vaxplan_process_heap_used_bytes gauge",
+      `vaxplan_process_heap_used_bytes ${mem.heapUsed}`,
+      "# HELP vaxplan_process_uptime_seconds Process uptime in seconds",
+      "# TYPE vaxplan_process_uptime_seconds gauge",
+      `vaxplan_process_uptime_seconds ${Math.floor(process.uptime())}`,
+      "",
+    ].join("\n"),
+  );
+});
+
 // Returns database connectivity status. Never exposes internal error details.
 // Registered early so it works even if later middleware/routes fail to load.
 app.get("/api/health", async (_req, res) => {
@@ -277,15 +401,8 @@ app.use((req: Request, res: Response, next: NextFunction) => {
     error: "Forbidden: Missing origin validation headers",
   });
 });
-export function log(message: string, source = "express") {
-  const formattedTime = new Date().toLocaleTimeString("en-US", {
-    hour: "numeric",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: true,
-  });
-  console.log(`${formattedTime} [${source}] ${message}`);
-}
+import { log } from "./logger";
+export { log };
 // Helper to inspect payloads without blocking the Event Loop or stdout with large JSON strings
 function inspectPayload(payload: any): string {
   if (payload === null || payload === undefined) return "";
@@ -302,7 +419,8 @@ function inspectPayload(payload: any): string {
       return `[Object with ${keys.length} keys]`;
     }
   }
-  const str = JSON.stringify(payload);
+  const safePayload = redactSensitiveFields(payload);
+  const str = JSON.stringify(safePayload);
   return str.length > 300 ? `[Payload of ${str.length} chars]` : str;
 }
 /* Original middleware commented out to prevent event loop blocks and comply with Rule 2:
@@ -721,7 +839,8 @@ async function backfillClientIds() {
   startSessionArchiveScheduler();
   startStockAlertDigestScheduler();
   startSupervisionDigestScheduler();
-  startApprovalScheduler();
+  // Use the policy-aware microplanApprovalCron (respects allowMicroplanAutoApproval).
+  // Removed duplicate startApprovalScheduler() call that conflicted on microplan status transitions.
   startMicroplanApprovalCron();
   // Initialize the UCE worker only when Redis is explicitly configured.
   if (process.env.REDIS_URL?.trim()) {
@@ -783,7 +902,7 @@ async function backfillClientIds() {
   const isBuiltServer =
     /[\\/]dist[\\/]index\.cjs$/i.test(process.argv[1] || "") ||
     (typeof __filename !== "undefined" && /[\\/]dist[\\/]index\.cjs$/i.test(__filename)) ||
-    fs.existsSync(path.resolve(__dirname, "public", "index.html"));
+    (typeof __dirname !== "undefined" && fs.existsSync(path.resolve(__dirname, "public", "index.html")));
   if (process.env.NODE_ENV === "production" || isBuiltServer) {
     serveStatic(app);
   } else {
@@ -812,4 +931,30 @@ async function backfillClientIds() {
       log(`serving on socket/pipe ${port}`);
     });
   }
+
+  // ─── Graceful Shutdown ───────────────────────────────────────────────────
+  let shuttingDown = false;
+  const gracefulShutdown = async (signal: string) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    log(`received ${signal}, starting graceful shutdown`, "server");
+    const forceExitTimer = setTimeout(() => {
+      console.error("[server] graceful shutdown timed out; forcing exit");
+      process.exit(1);
+    }, 10_000);
+    forceExitTimer.unref();
+    try {
+      await new Promise<void>((resolve) => httpServer.close(() => resolve()));
+      await closeRealtime().catch(() => {});
+      const { pool } = await import("./db");
+      await pool.end().catch(() => {});
+      log("graceful shutdown complete", "server");
+      process.exit(0);
+    } catch (err) {
+      console.error("[server] error during graceful shutdown:", err);
+      process.exit(1);
+    }
+  };
+  process.on("SIGTERM", () => void gracefulShutdown("SIGTERM"));
+  process.on("SIGINT", () => void gracefulShutdown("SIGINT"));
 })();

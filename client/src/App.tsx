@@ -1,6 +1,6 @@
 import { Switch, Route, useParams, Redirect } from "wouter";
 import { navigate } from "wouter/use-browser-location";
-import { useEffect, lazy, Suspense } from "react";
+import { Component, useEffect, lazy, Suspense, type ReactNode, type ErrorInfo } from "react";
 import { queryClient } from "./lib/queryClient";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
@@ -598,6 +598,12 @@ function AuthenticatedLayout() {
       <div className="flex h-screen w-full">
         <AppSidebar user={user} />
         <div className="flex flex-col flex-1 min-w-0">
+          <a
+            href="#main-content"
+            className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[3000] focus:rounded-md focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-primary-foreground focus:shadow-lg"
+          >
+            Skip to main content
+          </a>
           {/* Updated Code: Elevate z-index to z-[2000] to overlay cleanly above all maps and panels */}
           <div className="sticky top-0 z-[2000] bg-background/95 backdrop-blur border-b supports-[backdrop-filter]:bg-background/60">
             <TenantSwitcher />
@@ -613,7 +619,7 @@ function AuthenticatedLayout() {
                 <OnlinePresence />
                 <ThemeToggle />
                 <span
-                  className="hidden lg:inline-block font-mono text-[10px] text-muted-foreground/35 select-none"
+                  className="hidden lg:inline-block font-mono text-[10px] text-muted-foreground select-none"
                   title={`VaxPlan v${APP_VERSION}`}
                   data-testid="badge-app-version"
                 >
@@ -623,7 +629,7 @@ function AuthenticatedLayout() {
               </div>
             </header>
           </div>
-          <main className="flex-1 overflow-auto">
+          <main id="main-content" tabIndex={-1} className="flex-1 overflow-auto focus:outline-none">
             <UpdateBanner />
             <OfflineBanner />
             <AuthenticatedRouter user={user} />
@@ -700,8 +706,8 @@ function App() {
             <main className="flex-1 overflow-y-auto">
               <Suspense fallback={<RouteFallback />}>
                 <Switch>
-                  <Route path="/" component={lazy(() => import("@/pages/ResearchHub"))} />
-                  <Route path="/research" component={lazy(() => import("@/pages/ResearchHub"))} />
+                  <Route path="/" component={ResearchHubPage} />
+                  <Route path="/research" component={ResearchHubPage} />
                   <Route component={NotFound} />
                 </Switch>
               </Suspense>
@@ -761,10 +767,51 @@ function App() {
     );
   }
   return (
-    <QueryClientProvider client={queryClient}>
-      <UnauthenticatedUrlGuard />
-      {content}
-    </QueryClientProvider>
+    <AppErrorBoundary>
+      <QueryClientProvider client={queryClient}>
+        <UnauthenticatedUrlGuard />
+        {content}
+      </QueryClientProvider>
+    </AppErrorBoundary>
   );
 }
+
+class AppErrorBoundary extends Component<
+  { children: ReactNode },
+  { hasError: boolean; message: string }
+> {
+  constructor(props: { children: ReactNode }) {
+    super(props);
+    this.state = { hasError: false, message: "" };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, message: error?.message || "Unexpected rendering error" };
+  }
+  componentDidCatch(error: Error, info: ErrorInfo) {
+    console.error("[AppErrorBoundary]", error, info?.componentStack);
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="flex min-h-screen items-center justify-center bg-background p-6 text-foreground">
+          <div className="max-w-md rounded-lg border bg-card p-6 shadow-sm space-y-4 text-center">
+            <h1 className="text-lg font-semibold">Something went wrong</h1>
+            <p className="text-sm text-muted-foreground">
+              The page encountered an unexpected error. Your offline data remains safely stored on this device.
+            </p>
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex items-center justify-center rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+            >
+              Reload VaxPlan
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
+
 export default App;

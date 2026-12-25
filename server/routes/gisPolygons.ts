@@ -5,15 +5,18 @@ import { db, pool } from "../db";
 import { gisPolygons } from "@shared/schema";
 import { PopulationIntelligenceService } from "../services/populationIntelligenceService";
 import { isAuthenticated } from "../auth";
+import { requireTenant } from "../auth/tenantResolver";
+import { requireDbUser } from "../auth/loadDbUser";
+import { requireAnyPermission } from "../routes";
 import { storage } from "../storage";
 
 export const gisPolygonsRouter = Router();
-gisPolygonsRouter.use(isAuthenticated);
+gisPolygonsRouter.use(isAuthenticated, requireTenant, requireDbUser);
 
 // GET /api/gis/polygons?ownerType=...&ownerId=...
-gisPolygonsRouter.get("/", async (req, res) => {
+gisPolygonsRouter.get("/", async (req: any, res) => {
   try {
-    const tenantId = (req.user as any)?.tenantId;
+    const tenantId = req.tenantId as string;
     const { ownerType, ownerId } = req.query;
     
     let query = db.select().from(gisPolygons).where(eq(gisPolygons.tenantId, tenantId));
@@ -36,11 +39,11 @@ gisPolygonsRouter.get("/", async (req, res) => {
 });
 
 // POST /api/gis/polygons
-gisPolygonsRouter.post("/", async (req, res) => {
+gisPolygonsRouter.post("/", requireAnyPermission(["gis:manage", "gis:edit", "facilities:edit", "admin:all"]), async (req: any, res) => {
   try {
-    const tenantId = (req.user as any)?.tenantId;
-    const data = req.body;
-    if (data?.status === "active" || data?.isActive === true || data?.approvalStatus === "approved") {
+    const tenantId = req.tenantId as string;
+    const { id: _id, tenantId: _tid, createdAt: _ca, updatedAt: _ua, ...safeData } = req.body || {};
+    if (safeData?.status === "active" || safeData?.isActive === true || safeData?.approvalStatus === "approved") {
       return res.status(409).json({
         code: "POLYGON_LIFECYCLE_REQUIRED",
         message: "Approved polygons must be created through the polygon lifecycle workflow.",
@@ -48,7 +51,7 @@ gisPolygonsRouter.post("/", async (req, res) => {
     }
     
     const [inserted] = await db.insert(gisPolygons).values({
-      ...data,
+      ...safeData,
       tenantId
     }).returning();
     
@@ -59,17 +62,17 @@ gisPolygonsRouter.post("/", async (req, res) => {
 });
 
 // PUT /api/gis/polygons/:id
-gisPolygonsRouter.put("/:id", async (req, res) => {
+gisPolygonsRouter.put("/:id", requireAnyPermission(["gis:manage", "gis:edit", "facilities:edit", "admin:all"]), async (req: any, res) => {
   try {
-    const tenantId = (req.user as any)?.tenantId;
+    const tenantId = req.tenantId as string;
     const id = parseInt(req.params.id, 10);
-    const data = req.body;
+    const { id: _id, tenantId: _tid, createdAt: _ca, updatedAt: _ua, ...safeData } = req.body || {};
     const [current] = await db
       .select({ id: gisPolygons.id, status: gisPolygons.status, isActive: gisPolygons.isActive })
       .from(gisPolygons)
       .where(and(eq(gisPolygons.id, id), eq(gisPolygons.tenantId, tenantId)))
       .limit(1);
-    if (current && (current.status === "active" || current.isActive || data?.status === "active" || data?.isActive === true)) {
+    if (current && (current.status === "active" || current.isActive || safeData?.status === "active" || safeData?.isActive === true)) {
       return res.status(409).json({
         code: "POLYGON_LIFECYCLE_REQUIRED",
         message: "Approved polygons must be changed through the polygon lifecycle workflow.",
@@ -77,7 +80,7 @@ gisPolygonsRouter.put("/:id", async (req, res) => {
     }
     
     const [updated] = await db.update(gisPolygons)
-      .set({ ...data, updatedAt: new Date() })
+      .set({ ...safeData, updatedAt: new Date() })
       .where(and(eq(gisPolygons.id, id), eq(gisPolygons.tenantId, tenantId)))
       .returning();
       
@@ -90,9 +93,9 @@ gisPolygonsRouter.put("/:id", async (req, res) => {
 });
 
 // DELETE /api/gis/polygons/:id
-gisPolygonsRouter.delete("/:id", async (req, res) => {
+gisPolygonsRouter.delete("/:id", requireAnyPermission(["gis:manage", "gis:delete", "admin:all"]), async (req: any, res) => {
   try {
-    const tenantId = (req.user as any)?.tenantId;
+    const tenantId = req.tenantId as string;
     const id = parseInt(req.params.id, 10);
     const [current] = await db
       .select({ id: gisPolygons.id, status: gisPolygons.status, isActive: gisPolygons.isActive })
@@ -138,9 +141,9 @@ gisPolygonsRouter.post("/buffer", async (req, res) => {
 // POST /api/gis/polygons/suggest
 // Expects: { facilityId }
 // Returns: GeoJSON geometry of convex hull around assigned villages, or fallback buffer
-gisPolygonsRouter.post("/suggest", async (req, res) => {
+gisPolygonsRouter.post("/suggest", async (req: any, res) => {
   try {
-    const tenantId = (req.user as any)?.tenantId;
+    const tenantId = req.tenantId as string;
     const rawFacId = req.body?.facilityId;
     const facilityId = rawFacId != null ? parseInt(String(rawFacId), 10) : NaN;
     
@@ -160,7 +163,7 @@ gisPolygonsRouter.post("/suggest", async (req, res) => {
             )
             FROM facilities f
             JOIN admin_boundaries b ON (b.id = f.district_id OR b.id::text = f.district_id::text)
-            WHERE f.id = $2
+            WHERE f.id = $2 AND f.tenant_id = $1
               AND ST_GeometryType(b.geometry) IN ('ST_Polygon', 'ST_MultiPolygon')
             LIMIT 1
           ),
@@ -170,10 +173,10 @@ gisPolygonsRouter.post("/suggest", async (req, res) => {
         )
       )::jsonb as geometry
       FROM villages v
-      WHERE ($1::int IS NULL OR v.tenant_id = $1) 
+      WHERE v.tenant_id = $1
         AND (v.assigned_facility_id = $2 OR v.assigned_facility_id = $2::text) 
         AND v.latitude IS NOT NULL AND v.longitude IS NOT NULL
-    `, [tenantId || null, facilityId]);
+    `, [tenantId, facilityId]);
     
     let geometry = result.rows[0]?.geometry;
     
@@ -196,10 +199,10 @@ gisPolygonsRouter.post("/suggest", async (req, res) => {
           )
         )::jsonb as geometry
         FROM facilities f
-        WHERE ($1::int IS NULL OR f.tenant_id = $1) 
+        WHERE f.tenant_id = $1
           AND f.id = $2 
           AND f.latitude IS NOT NULL AND f.longitude IS NOT NULL
-      `, [tenantId || null, facilityId]);
+      `, [tenantId, facilityId]);
       
       geometry = facResult.rows[0]?.geometry;
     }

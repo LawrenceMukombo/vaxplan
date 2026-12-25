@@ -6,7 +6,9 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { useToast } from "@/hooks/use-toast";
-import { offlineDb } from "@/lib/offlineDb";
+import { offlineDb, enqueueOutbox } from "@/lib/offlineDb";
+import { syncEngine } from "@/lib/syncEngine";
+import { useAuth } from "@/hooks/useAuth";
 import {
   Smartphone,
   MapPin,
@@ -30,6 +32,8 @@ interface PendingRecord {
 
 export default function ChwFieldWorkspace() {
   const { toast } = useToast();
+  const { user } = useAuth();
+  const activeTenantId = (user as any)?.tenantId || "default";
   const [activeTab, setActiveTab] = useState<"map" | "children" | "sessions" | "carrier">("map");
   const [isOnline, setIsOnline] = useState(() => (typeof navigator !== "undefined" ? navigator.onLine : true));
   const [isSyncing, setIsSyncing] = useState(false);
@@ -69,39 +73,34 @@ export default function ChwFieldWorkspace() {
     void refreshPendingCount();
   }, [refreshPendingCount]);
 
-  // Sync action (offline-first sync push)
+  // Sync action (real offline-first sync push via syncEngine)
   const handleSyncNow = async () => {
     setIsSyncing(true);
     try {
       if (!isOnline) {
         toast({
           title: "Offline Mode Active",
-          description: "No cellular or Wi-Fi network detected. Data remains securely saved on your device and will auto-sync when connected.",
+          description: "No cellular or Wi-Fi network detected. Data remains securely saved in your outbox and will auto-sync when connected.",
           variant: "default",
         });
         return;
       }
 
-      // Simulate synchronization against server endpoints
-      const res = await fetch("/api/health");
-      if (res.ok) {
-        // Mark indexedDB records as synced
-        const clientKeys = await offlineDb.clients.toCollection().primaryKeys();
-        for (const k of clientKeys) {
-          await offlineDb.clients.update(k, { _syncedAt: Date.now() });
-        }
-        await refreshPendingCount();
-        toast({
-          title: "Sync Completed Successfully",
-          description: "All local field registrations, dose logs, and coordinates have been updated to the national database.",
-        });
-      } else {
-        throw new Error("Server not responding");
-      }
+      await syncEngine.flush(activeTenantId, { manual: true });
+      await syncEngine.pull(activeTenantId).catch(() => {});
+      await refreshPendingCount();
+      const remaining = await offlineDb.outbox.where("tenantId").equals(activeTenantId).count();
+      toast({
+        title: remaining > 0 ? "Partial Sync Completed" : "Sync Completed Successfully",
+        description:
+          remaining > 0
+            ? `Sync finished with ${remaining} item(s) still queued for retry.`
+            : "All queued field registrations, dose logs, and coordinates have been synchronized with the server.",
+      });
     } catch (err: any) {
       toast({
         title: "Sync Deferred",
-        description: err.message || "Network timeout. Your records are preserved locally on this phone.",
+        description: err.message || "Network timeout. Your records are preserved locally on this device.",
         variant: "destructive",
       });
     } finally {
@@ -146,12 +145,13 @@ export default function ChwFieldWorkspace() {
     e.preventDefault();
     if (!villageName.trim()) return;
 
+    const localId = `chw-vil-${Date.now()}`;
     const newVil = {
       id: Date.now(),
       name: villageName.trim(),
       latitude: villageLat ? parseFloat(villageLat) : -6.5,
       longitude: villageLng ? parseFloat(villageLng) : 144.5,
-      tenantId: "field",
+      tenantId: activeTenantId,
       distanceKm: parseFloat(villageDistKm) || 4.5,
       isHardToReach,
       _isNewOffline: true,
@@ -160,6 +160,20 @@ export default function ChwFieldWorkspace() {
 
     try {
       await offlineDb.villages.put(newVil as any);
+      await enqueueOutbox({
+        tenantId: activeTenantId,
+        entityType: "villages",
+        method: "POST",
+        url: "/api/villages",
+        body: JSON.stringify({
+          name: newVil.name,
+          latitude: String(newVil.latitude),
+          longitude: String(newVil.longitude),
+          distanceFromFacilityKm: newVil.distanceKm,
+          isHardToReach: newVil.isHardToReach,
+        }),
+        localId,
+      });
       setSavedVillages((prev) => [newVil, ...prev]);
       setVillageName("");
       setVillageLat("");
@@ -191,12 +205,18 @@ export default function ChwFieldWorkspace() {
     e.preventDefault();
     if (!childName.trim()) return;
 
+    const localId = `chw-client-${Date.now()}`;
+    const dobIso = childDob || new Date().toISOString().slice(0, 10);
     const newClient = {
-      id: Date.now(),
-      tenantId: "field",
+      id: localId,
+      tenantId: activeTenantId,
+      name: childName.trim(),
       fullName: childName.trim(),
+      parentName: caregiverName.trim() || "Caregiver",
       caregiverName: caregiverName.trim() || "Caregiver",
+      contactPhone: caregiverPhone.trim() || undefined,
       phone: caregiverPhone.trim() || undefined,
+      dateOfBirth: dobIso,
       dob: childDob ? new Date(childDob) : new Date(),
       gender: childGender,
       isZeroDose,
@@ -207,6 +227,21 @@ export default function ChwFieldWorkspace() {
 
     try {
       await offlineDb.clients.put(newClient as any);
+      await enqueueOutbox({
+        tenantId: activeTenantId,
+        entityType: "clients",
+        method: "POST",
+        url: "/api/clients",
+        body: JSON.stringify({
+          name: newClient.name,
+          parentName: newClient.parentName,
+          contactPhone: newClient.contactPhone,
+          dateOfBirth: dobIso,
+          gender: childGender,
+          clientType: "child",
+        }),
+        localId,
+      });
       setSavedClients((prev) => [newClient, ...prev]);
       setChildName("");
       setCaregiverName("");
@@ -262,16 +297,34 @@ export default function ChwFieldWorkspace() {
       const entries = Object.entries(doseCounts).filter(([_, count]) => count > 0);
       for (const [antigen, count] of entries) {
         for (let i = 0; i < count; i++) {
+          const localId = `chw-vax-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+          const adminDate = new Date().toISOString().slice(0, 10);
           await offlineDb.clientVaccinations.put({
-            id: Date.now() + Math.random(),
-            tenantId: "field",
-            clientId: typeof selectedChildId === "number" ? selectedChildId : 1,
+            id: localId,
+            tenantId: activeTenantId,
+            clientId: selectedChildId ? String(selectedChildId) : "",
             vaccineCode: antigen,
-            administeredDate: new Date(),
+            vaccineName: antigen,
+            administeredDate: adminDate,
             doseNumber: 1,
             sessionType: "outreach",
             _syncedAt: 0,
           } as any);
+          if (selectedChildId) {
+            await enqueueOutbox({
+              tenantId: activeTenantId,
+              entityType: "clientVaccinations",
+              method: "POST",
+              url: `/api/clients/${selectedChildId}/vaccinations`,
+              body: JSON.stringify({
+                vaccineName: antigen,
+                administeredDate: adminDate,
+                doseNumber: 1,
+                sessionType: "outreach",
+              }),
+              localId,
+            });
+          }
         }
       }
 

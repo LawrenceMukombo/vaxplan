@@ -144,6 +144,7 @@ export default function SyncConflicts() {
         resolved: true,
         resolvedAt: Date.now(),
       } as any);
+      await reload();
       toast({
         title:
           choice === "keep-server"

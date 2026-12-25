@@ -1947,6 +1947,26 @@ export async function registerRoutes(
     const _path = await import("path");
     const uploadsRoot = _path.resolve(process.cwd(), "data", "uploads");
     try { _fs.mkdirSync(uploadsRoot, { recursive: true }); } catch {}
+    // Protect /uploads/research/* so Draft/Restricted documents are never exposed publicly
+    app.use("/uploads/research", async (req: any, res, next) => {
+      try {
+        if (req.isAuthenticated?.()) return next();
+        const relUrl = `/uploads/research${req.path}`;
+        const { researchDocuments } = await import("@shared/schema");
+        const [doc] = await db
+          .select({ status: researchDocuments.status, visibility: researchDocuments.visibility })
+          .from(researchDocuments)
+          .where(eq(researchDocuments.fileUrl, relUrl))
+          .limit(1);
+        if (doc && doc.status === "Published" && doc.visibility === "Public") {
+          return next();
+        }
+        return res.status(401).json({ message: "Authentication required to access this document" });
+      } catch {
+        return res.status(401).json({ message: "Authentication required to access this document" });
+      }
+    });
+
     app.use(
       "/uploads",
       express.static(uploadsRoot, {
@@ -1957,19 +1977,13 @@ export async function registerRoutes(
       }),
     );
 
-    // Serve the standalone docs site under /docs/ for localhost previewing
+    // Serve only the built public documentation site under /docs/ (never expose internal repo docs/ markdown directly)
     const docsSitePath = _path.resolve(process.cwd(), "docs-site");
-    const docsDirPath = _path.resolve(process.cwd(), "docs");
     app.use(
       "/docs",
       express.static(docsSitePath, {
         maxAge: "5m",
-      })
-    );
-    app.use(
-      "/docs",
-      express.static(docsDirPath, {
-        maxAge: "5m",
+        dotfiles: "deny",
       })
     );
   }
@@ -8850,8 +8864,23 @@ export async function registerRoutes(
   // PUBLIC DIGITAL VAXCARD VERIFICATION & CAREGIVER REMINDERS
   // ─────────────────────────────────────────────────────────────────────────
 
-  // GET /api/public/vaxcard-search — Public multi-field search (phone, name, address, ID, etc.)
-  app.get("/api/public/vaxcard-search", async (req: any, res) => {
+  // Simple per-IP sliding-window rate limiter for public VaxCard verification endpoints
+  const vaxCardRateBuckets = new Map<string, { count: number; resetAt: number }>();
+  const checkVaxCardRateLimit = (req: any, maxHits: number, windowMs: number): boolean => {
+    const ip = String(req.ip || req.socket?.remoteAddress || "unknown");
+    const now = Date.now();
+    const bucket = vaxCardRateBuckets.get(ip);
+    if (!bucket || now > bucket.resetAt) {
+      vaxCardRateBuckets.set(ip, { count: 1, resetAt: now + windowMs });
+      return true;
+    }
+    if (bucket.count >= maxHits) return false;
+    bucket.count += 1;
+    return true;
+  };
+
+  // GET /api/public/vaxcard-search — Authenticated, tenant-scoped client search (prevents anonymous cross-tenant PHI enumeration)
+  app.get("/api/public/vaxcard-search", isAuthenticated, requireTenant, async (req: any, res) => {
     try {
       const q = String(req.query.q || "").trim();
       if (!q || q.length < 2) {
@@ -8911,7 +8940,7 @@ export async function registerRoutes(
         .innerJoin(districts, eq(districts.id, facilities.districtId))
         .innerJoin(provinces, eq(provinces.id, districts.provinceId))
         .leftJoin(villages, eq(villages.id, clients.villageId))
-        .where(or(...searchConditions))
+        .where(and(eq(clients.tenantId, req.tenantId), or(...searchConditions)))
         .limit(15);
 
       if (rows.length === 0) {
@@ -8964,15 +8993,24 @@ export async function registerRoutes(
     }
   });
 
-  // GET /api/public/vaxcard/:id — Public verification endpoint for QR code scanning
+  // GET /api/public/vaxcard/:id — Rate-limited exact-ID QR verification (no wildcard fallback, no sensitive PHI/settings)
   app.get("/api/public/vaxcard/:id", async (req: any, res) => {
     try {
-      const clientId = decodeURIComponent(String(req.params.id || "")).trim();
-      if (!clientId) {
-        return res.status(400).json({ success: false, message: "Client ID required" });
+      if (!checkVaxCardRateLimit(req, 30, 5 * 60 * 1000)) {
+        return res.status(429).json({ success: false, message: "Too many verification requests. Please try again later." });
       }
 
-      let [record] = await db
+      const clientId = decodeURIComponent(String(req.params.id || "")).trim();
+      if (!clientId || clientId.length < 4 || clientId.length > 100) {
+        return res.status(400).json({ success: false, message: "Valid Client ID required" });
+      }
+
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientId);
+      const idCondition = isUuid
+        ? or(eq(clients.id, clientId), eq(clients.clientId, clientId))
+        : eq(clients.clientId, clientId);
+
+      const [record] = await db
         .select({
           client: clients,
           tenant: tenants,
@@ -8988,41 +9026,8 @@ export async function registerRoutes(
         .innerJoin(districts, eq(districts.id, facilities.districtId))
         .innerJoin(provinces, eq(provinces.id, districts.provinceId))
         .leftJoin(villages, eq(villages.id, clients.villageId))
-        .where(or(
-          eq(clients.id, clientId),
-          eq(clients.clientId, clientId),
-          ilike(clients.clientId, clientId)
-        ));
-
-      // If not found by exact ID, fallback to partial ID or phone match if applicable
-      if (!record || !record.client) {
-        const fallbackPattern = `%${clientId}%`;
-        const [fallbackRecord] = await db
-          .select({
-            client: clients,
-            tenant: tenants,
-            facilityName: facilities.name,
-            facilityType: facilities.facilityType,
-            villageName: villages.name,
-            districtName: districts.name,
-            provinceName: provinces.name,
-          })
-          .from(clients)
-          .innerJoin(tenants, eq(tenants.id, clients.tenantId))
-          .innerJoin(facilities, eq(facilities.id, clients.facilityId))
-          .innerJoin(districts, eq(districts.id, facilities.districtId))
-          .innerJoin(provinces, eq(provinces.id, districts.provinceId))
-          .leftJoin(villages, eq(villages.id, clients.villageId))
-          .where(or(
-            ilike(clients.clientId, fallbackPattern),
-            ilike(clients.contactPhone, fallbackPattern)
-          ))
-          .limit(1);
-
-        if (fallbackRecord && fallbackRecord.client) {
-          record = fallbackRecord;
-        }
-      }
+        .where(idCondition)
+        .limit(1);
 
       if (!record || !record.client) {
         return res.status(404).json({ success: false, message: "Immunization record not found or invalid QR code" });
@@ -9035,7 +9040,7 @@ export async function registerRoutes(
         .where(eq(clientVaccinations.clientId, record.client.id))
         .orderBy(asc(clientVaccinations.administeredDate));
 
-      // Return sanitized public passport object
+      // Return minimal sanitized public passport object (omit sensitive PHI, refusal details, contact info, and raw tenant.settings)
       res.json({
         success: true,
         verified: true,
@@ -9047,16 +9052,7 @@ export async function registerRoutes(
           clientType: record.client.clientType,
           dateOfBirth: record.client.dateOfBirth,
           gender: record.client.gender,
-          parentName: record.client.parentName,
-          contactPhone: record.client.contactPhone,
-          email: record.client.email,
-          preferredChannel: record.client.preferredChannel,
           catchmentStatus: record.client.catchmentStatus,
-          isCrossBorder: record.client.isCrossBorder,
-          countryOfOrigin: record.client.countryOfOrigin,
-          contraindications: record.client.contraindications,
-          isRefusal: record.client.isRefusal,
-          refusalReason: record.client.refusalReason,
           facilityName: record.facilityName,
           facilityType: record.facilityType,
           villageName: record.villageName || "Catchment Zone",
@@ -9068,7 +9064,6 @@ export async function registerRoutes(
           code: record.tenant.code,
           countryCode: record.tenant.countryCode,
           name: record.tenant.name,
-          settings: record.tenant.settings,
         },
         vaccinations: vaccinations.map(v => ({
           id: v.id,
@@ -9085,32 +9080,54 @@ export async function registerRoutes(
     }
   });
 
-  // POST /api/public/vaxcard/:id/subscribe-reminders — Allow caregiver to subscribe/save reminders
+  // POST /api/public/vaxcard/:id/subscribe-reminders — Rate-limited caregiver reminder subscription with DOB/auth verification
   app.post("/api/public/vaxcard/:id/subscribe-reminders", async (req: any, res) => {
     try {
-      const clientId = req.params.id;
-      const { phone, email, channel, caregiverName } = req.body;
+      if (!checkVaxCardRateLimit(req, 10, 15 * 60 * 1000)) {
+        return res.status(429).json({ success: false, message: "Too many subscription requests. Please try again later." });
+      }
+
+      const clientId = String(req.params.id || "").trim();
+      const { phone, email, channel, caregiverName, dateOfBirth } = req.body || {};
 
       if (!phone && !email) {
         return res.status(400).json({ success: false, message: "Phone number or email address is required to receive reminders" });
       }
+      if (channel && !["sms", "whatsapp", "email"].includes(channel)) {
+        return res.status(400).json({ success: false, message: "Invalid reminder channel" });
+      }
 
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(clientId);
       const [client] = await db
         .select()
         .from(clients)
-        .where(or(eq(clients.id, clientId), eq(clients.clientId, clientId)));
+        .where(isUuid ? or(eq(clients.id, clientId), eq(clients.clientId, clientId)) : eq(clients.clientId, clientId))
+        .limit(1);
 
       if (!client) {
         return res.status(404).json({ success: false, message: "Client record not found" });
       }
 
-      // Update client communication preferences safely
+      // Require either an authenticated user in the client's tenant OR matching dateOfBirth
+      const isAuthedSameTenant = Boolean(req.isAuthenticated?.() && req.tenantId && req.tenantId === client.tenantId);
+      if (!isAuthedSameTenant) {
+        const suppliedDob = String(dateOfBirth || "").trim().slice(0, 10);
+        const recordDob = client.dateOfBirth ? String(client.dateOfBirth).trim().slice(0, 10) : "";
+        if (!suppliedDob || !recordDob || suppliedDob !== recordDob) {
+          return res.status(403).json({
+            success: false,
+            message: "Verification required: please confirm the child's date of birth (YYYY-MM-DD) to update reminders.",
+          });
+        }
+      }
+
+      // Update client communication preferences safely using canonical client.id
       const updateData: any = {
         updatedAt: new Date(),
       };
-      if (phone) updateData.contactPhone = phone;
-      if (email) updateData.email = email;
-      if (caregiverName) updateData.parentName = caregiverName;
+      if (phone) updateData.contactPhone = String(phone).slice(0, 40);
+      if (email) updateData.email = String(email).slice(0, 160);
+      if (caregiverName) updateData.parentName = String(caregiverName).slice(0, 160);
       if (channel) {
         updateData.preferredChannel = channel;
         if (channel === "whatsapp") updateData.whatsappAvailable = true;
@@ -9119,14 +9136,12 @@ export async function registerRoutes(
       await db
         .update(clients)
         .set(updateData)
-        .where(eq(clients.id, clientId));
+        .where(eq(clients.id, client.id));
 
-      // Send instant confirmation dispatch
-      const targetDestination = channel === "email" ? email : phone;
+      // Send instant confirmation dispatch using trusted APP_URL
       const channelLabel = channel === "email" ? "Email" : channel === "whatsapp" ? "WhatsApp" : "SMS";
-      const host = req.get("host") || "vaxplan.org";
-      const protocol = req.protocol || "https";
-      const digitalCardUrl = `${protocol}://${host}/verify/${client.id}`;
+      const baseUrl = (process.env.APP_URL || "https://vaxplan.org").replace(/\/+$/, "");
+      const digitalCardUrl = `${baseUrl}/verify/${client.id}`;
       const confirmText = `Dear ${caregiverName || client.parentName || "Caregiver"}, you are subscribed to immunization reminders for ${client.name}. Access child digital health passport anytime: ${digitalCardUrl}`;
 
       try {
@@ -11992,7 +12007,7 @@ export async function registerRoutes(
    * Returns all tenant records modified since ?since=<ISO> (or full replica if omitted).
    * Used by the client SyncEngine after coming back online.
    */
-  app.get("/api/sync/pull", isAuthenticated, requireTenant, async (req: any, res) => {
+  app.get("/api/sync/pull", ...auth, requireTenant, async (req: any, res) => {
     try {
       const sinceParam = req.query.since as string | undefined;
       const since = sinceParam ? new Date(sinceParam) : null;
@@ -12001,7 +12016,63 @@ export async function registerRoutes(
         return res.status(400).json({ message: "Invalid 'since' timestamp" });
       }
 
-      const payload = await pullChanges(req.tenantId, since);
+      const payload: any = await pullChanges(req.tenantId, since);
+
+      // Enforce geographic scope and data minimization on offline pull payloads
+      const scope = await getGeoScope(req.dbUser, req.tenantId);
+      const userRole = String(req.dbUser?.role || "").toLowerCase();
+      const userRoles: string[] = Array.isArray(req.dbUser?.roles)
+        ? req.dbUser.roles.map((r: any) => String(r).toLowerCase())
+        : [];
+      const isAdmin =
+        Boolean(req.dbUser?.isPlatformAdmin) ||
+        userRole === "national_admin" ||
+        userRoles.includes("national_admin");
+
+      if (scope && payload?.data) {
+        if (Array.isArray(payload.data.facilities)) {
+          payload.data.facilities = payload.data.facilities.filter((f: any) =>
+            recordInGeoScope(scope, { facilityId: f.id, districtId: f.districtId }),
+          );
+        }
+        const allowedFacilityIds = new Set(
+          (payload.data.facilities || []).map((f: any) => f.id),
+        );
+        if (Array.isArray(payload.data.clients)) {
+          payload.data.clients = payload.data.clients.filter((c: any) =>
+            !c.facilityId || allowedFacilityIds.has(c.facilityId),
+          );
+        }
+        const allowedClientIds = new Set(
+          (payload.data.clients || []).map((c: any) => c.id),
+        );
+        if (Array.isArray(payload.data.clientVaccinations)) {
+          payload.data.clientVaccinations = payload.data.clientVaccinations.filter((v: any) =>
+            allowedClientIds.has(v.clientId),
+          );
+        }
+        if (Array.isArray(payload.data.chvProfiles)) {
+          payload.data.chvProfiles = payload.data.chvProfiles.filter((c: any) =>
+            !c.facilityId || allowedFacilityIds.has(c.facilityId),
+          );
+        }
+        if (Array.isArray(payload.data.facilityStaff)) {
+          payload.data.facilityStaff = payload.data.facilityStaff.filter((s: any) =>
+            !s.facilityId || allowedFacilityIds.has(s.facilityId),
+          );
+        }
+      }
+
+      // Redact sensitive national ID numbers (NRC) for non-admin sync replicas
+      if (!isAdmin && payload?.data) {
+        if (Array.isArray(payload.data.chvProfiles)) {
+          payload.data.chvProfiles = payload.data.chvProfiles.map((c: any) => ({ ...c, nrc: null }));
+        }
+        if (Array.isArray(payload.data.facilityStaff)) {
+          payload.data.facilityStaff = payload.data.facilityStaff.map((s: any) => ({ ...s, nrc: null }));
+        }
+      }
+
       res.json(payload);
     } catch (err: any) {
       console.error("GET /api/sync/pull failed:", err);
@@ -12014,7 +12085,7 @@ export async function registerRoutes(
    * Receives an array of offline mutations from the client outbox and applies them.
    * Body: { mutations: OutboxMutation[] }
    */
-  app.post("/api/sync/batch", isAuthenticated, requireTenant, async (req: any, res) => {
+  app.post("/api/sync/batch", ...auth, requireTenant, async (req: any, res) => {
     try {
       const schema = z.object({
         mutations: z.array(z.object({
@@ -12032,6 +12103,19 @@ export async function registerRoutes(
 
       const { mutations } = schema.parse(req.body);
       const userId = req.user?.id ?? req.user?.claims?.sub ?? null;
+
+      // Block read-only roles from replaying write mutations via offline batch sync
+      const role = String(req.dbUser?.role || "").toLowerCase();
+      const readOnlyRoles = new Set(["viewer", "auditor", "partner_viewer", "readonly"]);
+      if (readOnlyRoles.has(role) && !req.dbUser?.isPlatformAdmin) {
+        return res.status(403).json({ message: "Forbidden: read-only accounts cannot push offline mutations." });
+      }
+
+      // Block governance/approval bypasses via offline sync batch
+      const blockedMutation = mutations.find((m) => /^\/api\/(approvals|admin\/|users|roles|tenants)/i.test(m.url));
+      if (blockedMutation) {
+        return res.status(403).json({ message: `Forbidden: ${blockedMutation.url} cannot be replayed via offline sync.` });
+      }
 
       const results = await batchMutate(
         req.tenantId,
@@ -16964,7 +17048,7 @@ Instructions:
   });
 
   // POST /api/entity-history/changes/:changeId/approve
-  app.post("/api/entity-history/changes/:changeId/approve", ...auth, requireTenant, async (req: any, res) => {
+  app.post("/api/entity-history/changes/:changeId/approve", ...auth, requireTenant, requireAnyPermission(["approvals:manage", "microplans:approve", "admin:all"]), async (req: any, res) => {
     try {
       const changeId = parseInt(req.params.changeId);
       const userId = req.user?.claims?.sub || req.dbUser?.id;
@@ -16977,7 +17061,7 @@ Instructions:
   });
 
   // POST /api/entity-history/changes/:changeId/reject
-  app.post("/api/entity-history/changes/:changeId/reject", ...auth, requireTenant, async (req: any, res) => {
+  app.post("/api/entity-history/changes/:changeId/reject", ...auth, requireTenant, requireAnyPermission(["approvals:manage", "microplans:approve", "admin:all"]), async (req: any, res) => {
     try {
       const changeId = parseInt(req.params.changeId);
       const userId = req.user?.claims?.sub || req.dbUser?.id;
@@ -16991,12 +17075,13 @@ Instructions:
   });
 
   // POST /api/entity-history/changes/:changeId/correct
-  app.post("/api/entity-history/changes/:changeId/correct", ...auth, requireTenant, async (req: any, res) => {
+  app.post("/api/entity-history/changes/:changeId/correct", ...auth, requireTenant, requireAnyPermission(["approvals:manage", "microplans:approve", "admin:all"]), async (req: any, res) => {
     try {
       const changeId = parseInt(req.params.changeId);
       const userId = req.user?.claims?.sub || req.dbUser?.id;
       const corrected = await EntityHistoryService.correctVersion(req.tenantId, changeId, req.body, userId);
       await logAudit(req, "correct_entity_version", "entity_history_versions", changeId, null, corrected);
+      res.json(corrected);
     } catch (err: any) {
       res.status(400).json({ message: err?.message || "Failed to correct version" });
     }

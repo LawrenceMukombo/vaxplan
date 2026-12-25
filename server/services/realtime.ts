@@ -33,6 +33,11 @@ type TenantSockets = Set<WebSocket>;
 const tenants = new Map<string, TenantSockets>();
 const debounceTimers = new Map<string, NodeJS.Timeout>();
 let wss: WebSocketServer | null = null;
+let keepaliveTimer: NodeJS.Timeout | null = null;
+let redisPub: any = null;
+let redisSub: any = null;
+const REDIS_CHANNEL = "vaxplan:realtime:changed";
+const INSTANCE_ID = nodeCrypto.randomUUID();
 
 const POKE_DEBOUNCE_MS = 400;
 const KEEPALIVE_MS = 30_000;
@@ -40,9 +45,72 @@ const KEEPALIVE_MS = 30_000;
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function deliverLocalTenantChange(tenantId: string, msg: string): void {
+  const set = tenants.get(tenantId);
+  if (!set || set.size === 0) return;
+  set.forEach((ws) => {
+    if (ws.readyState === ws.OPEN) {
+      try {
+        ws.send(msg);
+      } catch {
+        /* ignore individual send failures */
+      }
+    }
+  });
+}
+
+async function initRedisPubSub(): Promise<void> {
+  const redisUrl = process.env.REDIS_URL?.trim();
+  if (!redisUrl) return;
+  try {
+    const Redis = (await import("ioredis")).default;
+    redisPub = new Redis(redisUrl, { maxRetriesPerRequest: 2 });
+    redisSub = new Redis(redisUrl, { maxRetriesPerRequest: 2 });
+    redisPub.on("error", () => {});
+    redisSub.on("error", () => {});
+    await redisSub.subscribe(REDIS_CHANNEL);
+    redisSub.on("message", (_channel: string, raw: string) => {
+      try {
+        const evt = JSON.parse(raw);
+        if (evt.origin === INSTANCE_ID || !evt.tenantId || !evt.payload) return;
+        deliverLocalTenantChange(evt.tenantId, evt.payload);
+      } catch {
+        /* ignore malformed pubsub message */
+      }
+    });
+  } catch {
+    redisPub = null;
+    redisSub = null;
+  }
+}
+
+export async function closeRealtime(): Promise<void> {
+  if (keepaliveTimer) {
+    clearInterval(keepaliveTimer);
+    keepaliveTimer = null;
+  }
+  debounceTimers.forEach((t) => clearTimeout(t));
+  debounceTimers.clear();
+  if (wss) {
+    try {
+      wss.close();
+    } catch {}
+    wss = null;
+  }
+  if (redisPub) {
+    try { redisPub.disconnect(); } catch {}
+    redisPub = null;
+  }
+  if (redisSub) {
+    try { redisSub.disconnect(); } catch {}
+    redisSub = null;
+  }
+}
+
 /**
  * Notify every client currently viewing `tenantId` that something changed.
  * Debounced per-tenant so a burst of writes produces a single nudge.
+ * When REDIS_URL is configured, also fans out across horizontal Node workers.
  */
 export function broadcastTenantChange(
   tenantId: string | null | undefined,
@@ -55,23 +123,18 @@ export function broadcastTenantChange(
     tenantId,
     setTimeout(() => {
       debounceTimers.delete(tenantId);
-      const set = tenants.get(tenantId);
-      if (!set || set.size === 0) return;
       const msg = JSON.stringify({
         type: "changed",
         tenantId,
         at: new Date().toISOString(),
         ...info,
       });
-      set.forEach((ws) => {
-        if (ws.readyState === ws.OPEN) {
-          try {
-            ws.send(msg);
-          } catch {
-            /* ignore individual send failures */
-          }
-        }
-      });
+      deliverLocalTenantChange(tenantId, msg);
+      if (redisPub) {
+        redisPub
+          .publish(REDIS_CHANNEL, JSON.stringify({ origin: INSTANCE_ID, tenantId, payload: msg }))
+          .catch(() => {});
+      }
     }, POKE_DEBOUNCE_MS),
   );
 }
@@ -145,19 +208,28 @@ export function setupRealtime(
       sessionMiddleware(req as any, stubRes, async () => {
         const session = (req as any).session;
         let authenticated = !!session?.passport?.user;
+        let resolvedTenantId: string =
+          session?.viewTenantId ||
+          session?.tenantId ||
+          session?.passport?.user?.tenantId ||
+          "";
+        const isPlatformAdmin = Boolean(session?.passport?.user?.isPlatformAdmin);
 
         // If no active session cookie (e.g. Capacitor Android cross-origin WebView),
-        // authenticate using device token passed in query parameters
+        // authenticate using device token passed in query parameters or Authorization header
         if (!authenticated) {
           try {
             const parsed = parseUrl(req.url || "", true);
+            const authHeader = String(req.headers.authorization || "");
+            const bearerToken = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
             const token =
+              bearerToken ||
               (parsed.query.token as string) ||
               (parsed.query.deviceToken as string);
             if (token && typeof token === "string" && token.length > 10) {
               const hash = nodeCrypto.createHash("sha256").update(token).digest("hex");
               const rows = await db
-                .select({ id: deviceTokens.id })
+                .select({ id: deviceTokens.id, tenantId: deviceTokens.tenantId })
                 .from(deviceTokens)
                 .where(
                   and(
@@ -169,6 +241,7 @@ export function setupRealtime(
                 .limit(1);
               if (rows.length > 0) {
                 authenticated = true;
+                resolvedTenantId = rows[0].tenantId || "";
               }
             }
           } catch (e) {
@@ -183,6 +256,8 @@ export function setupRealtime(
           socket.destroy();
           return;
         }
+        (req as any)._wsAuthTenantId = resolvedTenantId;
+        (req as any)._wsIsPlatformAdmin = isPlatformAdmin;
         wss!.handleUpgrade(req, socket, head, (ws) => {
           wss!.emit("connection", ws, req);
         });
@@ -195,14 +270,23 @@ export function setupRealtime(
   });
 
   wss.on("connection", (ws: WebSocket, req: IncomingMessage) => {
-    let tenantId = "";
+    const authTenantId: string = (req as any)._wsAuthTenantId || "";
+    const isPlatformAdmin: boolean = Boolean((req as any)._wsIsPlatformAdmin);
+    let requestedTenantId = "";
     try {
-      tenantId = (parseUrl(req.url || "", true).query.tenantId as string) || "";
+      requestedTenantId = (parseUrl(req.url || "", true).query.tenantId as string) || "";
     } catch {
       /* ignore */
     }
-    if (!tenantId) {
-      tenantId = (req as any).session?.viewTenantId || "";
+    // Non-platform admins are strictly bound to their authenticated tenant
+    let tenantId = isPlatformAdmin
+      ? (requestedTenantId || authTenantId)
+      : authTenantId;
+    if (!isPlatformAdmin && requestedTenantId && authTenantId && requestedTenantId !== authTenantId) {
+      try {
+        ws.close(1008, "cross-tenant subscription forbidden");
+      } catch {}
+      return;
     }
     // Only accept well-formed tenant UUIDs so a malformed client can't spawn
     // junk channels in the registry.
@@ -246,8 +330,11 @@ export function setupRealtime(
     } catch {}
   });
 
+  // Initialize optional Redis Pub/Sub fan-out for multi-instance deployments
+  void initRedisPubSub();
+
   // Keepalive: ping clients and reap dead sockets.
-  setInterval(() => {
+  keepaliveTimer = setInterval(() => {
     tenants.forEach((set) => {
       set.forEach((ws) => {
         if ((ws as any).isAlive === false) {
@@ -263,4 +350,5 @@ export function setupRealtime(
       });
     });
   }, KEEPALIVE_MS);
+  keepaliveTimer.unref?.();
 }
