@@ -22,7 +22,7 @@ const auth = [isAuthenticated, requireTenant, requireDbUser] as const;
 const createAefiSchema = z.object({
   facilityId: z.number().int().positive(),
   clientId: z.string().optional().nullable(),
-  vaccinationId: z.string().optional().nullable(),
+  vaccinationId: z.number().int().positive().optional().nullable(),
   vaccineName: z.string().min(1).max(120),
   batchNumber: z.string().max(80).optional().nullable(),
   diluentBatchNumber: z.string().max(80).optional().nullable(),

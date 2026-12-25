@@ -6,7 +6,7 @@ CREATE TABLE IF NOT EXISTS aefi_reports (
   tenant_id VARCHAR NOT NULL REFERENCES tenants(id) ON DELETE CASCADE,
   facility_id INTEGER NOT NULL REFERENCES facilities(id),
   client_id VARCHAR REFERENCES clients(id) ON DELETE SET NULL,
-  vaccination_id VARCHAR REFERENCES client_vaccinations(id) ON DELETE SET NULL,
+  vaccination_id INTEGER REFERENCES client_vaccinations(id) ON DELETE SET NULL,
   vaccine_name VARCHAR(120) NOT NULL,
   batch_number VARCHAR(80),
   diluent_batch_number VARCHAR(80),

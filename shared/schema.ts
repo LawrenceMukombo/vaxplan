@@ -4173,7 +4173,8 @@ export const clientDuplicateCandidates = pgTable("client_duplicate_candidates", 
   tenantIdx: index("idx_client_dupes_tenant").on(table.tenantId),
   primaryClientIdx: index("idx_client_dupes_primary").on(table.primaryClientId),
 }));
-export const clientBulkActionLogs = pgTable("client_bulk_action_logs", {
+
+export const clientBulkActionLogs = pgTable("client_bulk_action_logs", {
   id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
   tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   actionType: varchar("action_type", { length: 100 }).notNull(), // archive, restore, delete, assign_facility, status_update, add_tag, remove_tag
@@ -4262,7 +4263,7 @@ export const aefiReports = pgTable("aefi_reports", {
   tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
   facilityId: integer("facility_id").notNull().references(() => facilities.id),
   clientId: varchar("client_id").references(() => clients.id, { onDelete: "set null" }),
-  vaccinationId: varchar("vaccination_id").references(() => clientVaccinations.id, { onDelete: "set null" }),
+  vaccinationId: integer("vaccination_id").references(() => clientVaccinations.id, { onDelete: "set null" }),
   vaccineName: varchar("vaccine_name", { length: 120 }).notNull(),
   batchNumber: varchar("batch_number", { length: 80 }),
   diluentBatchNumber: varchar("diluent_batch_number", { length: 80 }),
