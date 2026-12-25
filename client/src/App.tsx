@@ -107,6 +107,7 @@ const VgieSettlementDetail = lazy(() => import("@/pages/vgie/SettlementDetail"))
 const VgieRecommendations = lazy(() => import("@/pages/vgie/Recommendations"));
 const VgieAlerts = lazy(() => import("@/pages/vgie/Alerts"));
 const StandardsAlignment = lazy(() => import("@/pages/StandardsAlignment"));
+const GlobalStandardsHub = lazy(() => import("@/pages/GlobalStandardsHub"));
 const DropoutRates = lazy(() => import("@/pages/DropoutRates"));
 const ZeroDoseVillages = lazy(() => import("@/pages/ZeroDoseVillages"));
 const ReconcileUnmappedVaccines = lazy(() => import("@/pages/ReconcileUnmappedVaccines"));
@@ -477,6 +478,10 @@ function AuthenticatedRouter({ user }: { user: User }) {
         {modules.missedCommunities !== false ? <MissedCommunities /> : <ModuleDisabled moduleName="Missed Communities" />}
       </Route>
       <Route path="/standards-alignment" component={StandardsAlignment} />
+      <Route path="/global-standards">{() => <GlobalStandardsHub defaultTab="aefi" />}</Route>
+      <Route path="/aefi">{() => <GlobalStandardsHub defaultTab="aefi" />}</Route>
+      <Route path="/cold-chain/temperatures">{() => <GlobalStandardsHub defaultTab="cold-chain" />}</Route>
+      <Route path="/dqa">{() => <GlobalStandardsHub defaultTab="dqa" />}</Route>
       <Route path="/national-plan" component={AnnualNationalPlan} />
       <Route path="/data-sources" component={DataSources} />
       <Route path="/field-teams">
