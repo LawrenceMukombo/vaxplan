@@ -4252,3 +4252,84 @@ export const planningEvidenceHistory = pgTable("planning_evidence_history", {
 
 export type PlanningActionRecord = typeof planningActionRecords.$inferSelect;
 export type PlanningEvidenceRecord = typeof planningEvidenceRecords.$inferSelect;
+
+// ============================================================================
+// GLOBAL PUBLIC HEALTH STANDARDS: AEFI, COLD CHAIN TEMPERATURE & WHO DQA
+// ============================================================================
+
+export const aefiReports = pgTable("aefi_reports", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  facilityId: integer("facility_id").notNull().references(() => facilities.id),
+  clientId: varchar("client_id").references(() => clients.id, { onDelete: "set null" }),
+  vaccinationId: varchar("vaccination_id").references(() => clientVaccinations.id, { onDelete: "set null" }),
+  vaccineName: varchar("vaccine_name", { length: 120 }).notNull(),
+  batchNumber: varchar("batch_number", { length: 80 }),
+  diluentBatchNumber: varchar("diluent_batch_number", { length: 80 }),
+  vaccinationDate: timestamp("vaccination_date"),
+  onsetDate: timestamp("onset_date").notNull(),
+  reportedDate: timestamp("reported_date").defaultNow().notNull(),
+  isSerious: boolean("is_serious").notNull().default(false),
+  seriousnessCriteria: jsonb("seriousness_criteria").$type<string[]>().default([]).notNull(),
+  reactionCode: varchar("reaction_code", { length: 64 }), // MedDRA / ICD-11 / SNOMED
+  reactionDescription: text("reaction_description").notNull(),
+  outcome: varchar("outcome", { length: 40 }).notNull().default("recovering"), // recovered | recovering | not_recovered | sequelae | fatal | unknown
+  investigationStatus: varchar("investigation_status", { length: 40 }).notNull().default("reported"), // reported | investigating | completed
+  causalityClassification: varchar("causality_classification", { length: 60 }).notNull().default("pending"), // pending | consistent_causal | indeterminate | inconsistent_coincidental | unclassifiable
+  causalityNotes: text("causality_notes"),
+  causalityReviewedBy: varchar("causality_reviewed_by").references(() => users.id, { onDelete: "set null" }),
+  causalityReviewedAt: timestamp("causality_reviewed_at"),
+  reportedByUserId: varchar("reported_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_aefi_tenant_facility").on(table.tenantId, table.facilityId),
+  index("idx_aefi_serious_date").on(table.tenantId, table.isSerious, table.reportedDate),
+]);
+
+export const coldChainTemperatureLogs = pgTable("cold_chain_temperature_logs", {
+  id: integer("id").primaryKey().generatedAlwaysAsIdentity(),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  equipmentId: integer("equipment_id").notNull().references(() => coldChainEquipment.id, { onDelete: "cascade" }),
+  facilityId: integer("facility_id").notNull().references(() => facilities.id),
+  recordedAt: timestamp("recorded_at").defaultNow().notNull(),
+  temperatureC: decimal("temperature_c", { precision: 5, scale: 2 }).notNull(),
+  readingSession: varchar("reading_session", { length: 20 }).notNull().default("morning"), // morning | afternoon | rtm_iot
+  source: varchar("source", { length: 40 }).notNull().default("manual"), // manual | nexleaf | fridgetag | berlinger | parsyl | rtm_webhook
+  sensorId: varchar("sensor_id", { length: 120 }),
+  isExcursion: boolean("is_excursion").notNull().default(false),
+  excursionType: varchar("excursion_type", { length: 20 }), // heat_alarm | freeze_alarm | null
+  correctiveAction: text("corrective_action"),
+  recordedByUserId: varchar("recorded_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_cc_temp_tenant_equip").on(table.tenantId, table.equipmentId, table.recordedAt),
+  index("idx_cc_temp_excursion").on(table.tenantId, table.isExcursion, table.recordedAt),
+]);
+
+export const dqaAssessments = pgTable("dqa_assessments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  facilityId: integer("facility_id").notNull().references(() => facilities.id),
+  assessmentPeriod: varchar("assessment_period", { length: 20 }).notNull(), // e.g. "2026-Q3" or "2026-09"
+  antigen: varchar("antigen", { length: 60 }).notNull(),
+  recountedRegisterDoses: integer("recounted_register_doses").notNull(),
+  facilityReportedDoses: integer("facility_reported_doses").notNull(),
+  districtDhis2Doses: integer("district_dhis2_doses"),
+  verificationFactor: decimal("verification_factor", { precision: 6, scale: 4 }).notNull(),
+  accuracyRatioPercent: decimal("accuracy_ratio_percent", { precision: 6, scale: 2 }).notNull(),
+  qualityIndexScore: decimal("quality_index_score", { precision: 5, scale: 2 }),
+  timelinessPercent: decimal("timeliness_percent", { precision: 5, scale: 2 }),
+  completenessPercent: decimal("completeness_percent", { precision: 5, scale: 2 }),
+  findings: text("findings"),
+  correctiveActions: text("corrective_actions"),
+  assessedByUserId: varchar("assessed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  assessedAt: timestamp("assessed_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_dqa_tenant_facility").on(table.tenantId, table.facilityId, table.assessmentPeriod),
+]);
+
+export type AefiReport = typeof aefiReports.$inferSelect;
+export type ColdChainTemperatureLog = typeof coldChainTemperatureLogs.$inferSelect;
+export type DqaAssessment = typeof dqaAssessments.$inferSelect;

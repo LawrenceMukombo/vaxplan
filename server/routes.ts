@@ -42,6 +42,7 @@ import { getWppconnectStatus, startWppconnectSession, closeWppconnectSession } f
 import { getAndroidSmsStatus } from "./services/androidSmsService";
 import { dispatchNotification } from "./services/uce";
 import { surveillanceRouter } from "./routes/surveillance";
+import { globalStandardsRouter } from "./routes/globalStandards";
 import vgieRouter from "./routes/vgie";
 import gisRouter from "./routes/gis";
 import { researchRouter } from "./routes/research";
@@ -2054,6 +2055,7 @@ export async function registerRoutes(
   app.use("/api/vgie", ...auth, vgieRouter);
   app.use("/api/gis", ...auth, gisRouter);
   app.use("/api/surveillance", surveillanceRouter);
+  app.use("/api", globalStandardsRouter);
   app.use("/api/research", researchRouter);
   app.use("/api/planning-actions", planningActionsRouter);
   app.use("/api/planning-evidence", planningEvidenceRouter);

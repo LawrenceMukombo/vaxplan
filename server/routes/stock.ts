@@ -135,6 +135,23 @@ stockRouter.post("/transaction", isAuthenticated, requireTenant, loadRole, async
 
     const parsed = insertStockTransactionSchema.parse(payload);
 
+    // WHO EVM Cold-Chain Safety Guard: block issuing/dispensing expired batches or VVM Stage 3/4 vials
+    const txType = String(parsed.transactionType || "").toLowerCase();
+    if (txType === "issue" || txType === "dispense") {
+      if (typeof parsed.vvmStatus === "number" && parsed.vvmStatus >= 3) {
+        return res.status(422).json({
+          code: "VVM_STAGE_BLOCKED",
+          message: `Cannot issue vaccine batch ${parsed.batchNumber}: VVM Stage ${parsed.vvmStatus} exceeds WHO discard point (Stages 3–4 must be recorded as loss/wastage).`,
+        });
+      }
+      if (parsed.expiryDate && new Date(parsed.expiryDate).getTime() < Date.now()) {
+        return res.status(422).json({
+          code: "BATCH_EXPIRED_BLOCKED",
+          message: `Cannot issue expired vaccine batch ${parsed.batchNumber} (expired ${new Date(parsed.expiryDate).toISOString().slice(0, 10)}). Record as loss/wastage instead.`,
+        });
+      }
+    }
+
     const scope = await getGeoScope(req.dbUser, req.tenantId);
     if (!scope.all && scope.facilityIds && !scope.facilityIds.has(parsed.facilityId)) {
       return res.status(403).json({ message: "Not authorized to post transactions for this facility." });
@@ -181,6 +198,18 @@ stockRouter.post(
     const parsed = transferSchema.parse(req.body);
     if (parsed.sourceFacilityId === parsed.destFacilityId) {
       return res.status(400).json({ message: "Source and destination facilities must differ" });
+    }
+    if (parsed.vvmStatus >= 3) {
+      return res.status(422).json({
+        code: "VVM_STAGE_BLOCKED",
+        message: `Cannot transfer batch ${parsed.batchNumber}: VVM Stage ${parsed.vvmStatus} has reached WHO discard point.`,
+      });
+    }
+    if (new Date(parsed.expiryDate).getTime() < Date.now()) {
+      return res.status(422).json({
+        code: "BATCH_EXPIRED_BLOCKED",
+        message: `Cannot transfer expired batch ${parsed.batchNumber}.`,
+      });
     }
     const scope = await getGeoScope(req.dbUser, req.tenantId);
     if (scope && (!recordInGeoScope(scope, { facilityId: parsed.sourceFacilityId }) || !recordInGeoScope(scope, { facilityId: parsed.destFacilityId }))) {

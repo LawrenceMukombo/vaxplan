@@ -295,7 +295,7 @@ surveillanceRouter.get("/cases/epi-curve", async (req: any, res) => {
 });
 
 
-surveillanceRouter.post("/cases", async (req: any, res) => {
+surveillanceRouter.post("/cases", requireSurveillanceWrite, async (req: any, res) => {
   try {
     const parsed = insertSurveillanceCaseSchema.parse({
       ...req.body,
@@ -317,23 +317,27 @@ surveillanceRouter.post("/cases", async (req: any, res) => {
       );
 
     if (config?.isActive && (config.notifyRoles as any[])?.length > 0) {
-      // Dispatch omnichannel alerts via UCE
-      const messageBody = `VPD ALERT: New suspected ${created.disease.toUpperCase()} case reported at Facility ID ${created.facilityId}. Patient: ${created.patientName}. Date of Onset: ${created.dateOfOnset.toISOString().split('T')[0]}.`;
+      // Dispatch omnichannel alerts via UCE (non-blocking)
+      const onsetDateStr = created.dateOfOnset
+        ? new Date(created.dateOfOnset).toISOString().split("T")[0]
+        : "unknown";
+      const messageBody = `VPD ALERT: New suspected ${created.disease.toUpperCase()} case reported at Facility ID ${created.facilityId}. Case ID: ${created.id}. Date of Onset: ${onsetDateStr}.`;
 
-      // Dispatch immediately to the UCE pipeline in the background
-      // dispatchNotification({
-      //   tenantId: req.tenantId,
-      //   recipientId: "broadcaster",
-      //   messageType: "vpd_alert",
-      //   templateName: "vpd_alert",
-      //   templateData: {
-      //     roles: config.notifyRoles as string[],
-      //     message: messageBody,
-      //     facilityId: created.facilityId
-      //   }
-      // }).catch(err => {
-      //   console.error("Failed to dispatch VPD alert via UCE:", err);
-      // });
+      dispatchNotification({
+        tenantId: req.tenantId,
+        recipientId: "broadcaster",
+        messageType: "vpd_alert",
+        templateName: "vpd_alert",
+        templateData: {
+          roles: config.notifyRoles as string[],
+          message: messageBody,
+          facilityId: created.facilityId,
+          caseId: created.id,
+          disease: created.disease,
+        },
+      } as any).catch((err: any) => {
+        console.error("[surveillance] Failed to dispatch VPD alert via UCE:", err?.message || err);
+      });
     }
 
     res.json(created);

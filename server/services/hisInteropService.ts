@@ -433,19 +433,113 @@ export class Dhis2Adapter implements HisAdapter {
     }
   }
 
-  async pushPatient(_record: PatientRecord): Promise<HisOperationResult> {
-    // DHIS2 Tracker supports patient registration but is complex. For now,
-    // return a clear "not supported" result rather than silently doing nothing.
-    return {
-      integrationId: this.config.id,
-      integrationLabel: this.config.label,
-      success: false,
-      recordsProcessed: 0,
-      errors: ["pushPatient is not supported by the DHIS2 aggregate adapter. Use the FHIR R4 adapter for patient records."],
-      warnings: [],
-      durationMs: 0,
-      timestamp: new Date().toISOString(),
-    };
+  async pushPatient(record: PatientRecord): Promise<HisOperationResult> {
+    const startMs = Date.now();
+    const errors: string[] = [];
+    const warnings: string[] = [];
+
+    try {
+      const token = this.getToken();
+      const orgUnit = record.facilityHmisCode || (record as any).facilityDhis2OrgUnitId;
+      if (!orgUnit) {
+        return {
+          integrationId: this.config.id,
+          integrationLabel: this.config.label,
+          success: false,
+          recordsProcessed: 0,
+          errors: [`Patient "${record.externalHisId || record.firstName}" has no mapped DHIS2 orgUnit (facilityHmisCode).`],
+          warnings,
+          durationMs: Date.now() - startMs,
+          timestamp: new Date().toISOString(),
+        };
+      }
+
+      const trackedEntityType = process.env.DHIS2_TRACKED_ENTITY_TYPE_UID || "nEenWmSyUEp";
+      const programUid = process.env.DHIS2_TRACKER_PROGRAM_UID || undefined;
+      const attrMap = {
+        firstName: process.env.DHIS2_TEA_NAME_UID || "w75KJ2mc4zz",
+        lastName: process.env.DHIS2_TEA_LASTNAME_UID || "zDhUuAYrxNC",
+        dob: process.env.DHIS2_TEA_DOB_UID || "iESIqZ0R0R0",
+        gender: process.env.DHIS2_TEA_GENDER_UID || "oindugucx72",
+      };
+
+      const attributes: Array<{ attribute: string; value: string }> = [
+        { attribute: attrMap.firstName, value: record.firstName },
+      ];
+      if (record.lastName) attributes.push({ attribute: attrMap.lastName, value: record.lastName });
+      if (record.dateOfBirth) attributes.push({ attribute: attrMap.dob, value: String(record.dateOfBirth).slice(0, 10) });
+      if (record.gender) attributes.push({ attribute: attrMap.gender, value: record.gender });
+
+      const trackerPayload: any = {
+        trackedEntities: [
+          {
+            trackedEntityType,
+            orgUnit,
+            attributes,
+            ...(programUid
+              ? {
+                  enrollments: [
+                    {
+                      program: programUid,
+                      orgUnit,
+                      enrolledAt: new Date().toISOString().slice(0, 10),
+                      status: "ACTIVE",
+                    },
+                  ],
+                }
+              : {}),
+          },
+        ],
+      };
+
+      if (token === "mock_his_integration_token_for_demo_purposes") {
+        return {
+          integrationId: this.config.id,
+          integrationLabel: this.config.label,
+          success: true,
+          recordsProcessed: 1,
+          errors: [],
+          warnings: ["SIMULATION MODE: Patient pushed to DHIS2 Tracker payload (not transmitted)."],
+          durationMs: Date.now() - startMs,
+          timestamp: new Date().toISOString(),
+        };
+      }
+
+      const url = `${normalizeDhis2BaseUrl(this.config.baseUrl)}/api/tracker?async=false`;
+      const response = await fetch(url, {
+        method: "POST",
+        headers: buildDhis2Headers(token, this.config.authScheme),
+        body: JSON.stringify(trackerPayload),
+        signal: AbortSignal.timeout(30_000),
+      });
+
+      if (!response.ok) {
+        const body = await response.text();
+        throw new Error(`DHIS2 Tracker POST ${response.status}: ${body}`);
+      }
+
+      return {
+        integrationId: this.config.id,
+        integrationLabel: this.config.label,
+        success: true,
+        recordsProcessed: 1,
+        errors,
+        warnings,
+        durationMs: Date.now() - startMs,
+        timestamp: new Date().toISOString(),
+      };
+    } catch (err: any) {
+      return {
+        integrationId: this.config.id,
+        integrationLabel: this.config.label,
+        success: false,
+        recordsProcessed: 0,
+        errors: [...errors, err.message ?? String(err)],
+        warnings,
+        durationMs: Date.now() - startMs,
+        timestamp: new Date().toISOString(),
+      };
+    }
   }
 
   async pullOrgUnits(): Promise<{ result: HisOperationResult; orgUnits: OrgUnitRecord[] }> {
@@ -765,6 +859,169 @@ export function buildImmunization(
       ? [{ doseNumberPositiveInt: v.doseNumber }]
       : undefined,
     extension: extensions.length ? extensions : undefined,
+  };
+}
+
+/**
+ * Build an HL7 FHIR R4 AdverseEvent resource for WHO AEFI pharmacovigilance.
+ */
+export function buildFhirAdverseEvent(input: {
+  id: string;
+  clientId?: string | null;
+  vaccinationId?: string | null;
+  vaccineName: string;
+  batchNumber?: string | null;
+  onsetDate: string;
+  reportedDate: string;
+  isSerious: boolean;
+  reactionCode?: string | null;
+  reactionDescription: string;
+  outcome?: string | null;
+  causalityClassification?: string | null;
+}): any {
+  return {
+    resourceType: "AdverseEvent",
+    id: input.id,
+    identifier: {
+      system: "https://vaxplan.org/fhir/aefi",
+      value: input.id,
+    },
+    actuality: "actual",
+    category: [
+      {
+        coding: [
+          {
+            system: "http://terminology.hl7.org/CodeSystem/adverse-event-category",
+            code: "product-use-error",
+            display: "AEFI — Adverse Event Following Immunization",
+          },
+        ],
+      },
+    ],
+    event: {
+      ...(input.reactionCode
+        ? {
+            coding: [
+              {
+                system: "http://id.who.int/icd/release/11/mms",
+                code: input.reactionCode,
+                display: input.reactionDescription,
+              },
+            ],
+          }
+        : {}),
+      text: input.reactionDescription,
+    },
+    subject: input.clientId
+      ? { reference: `Patient/${input.clientId}` }
+      : { display: "Anonymous Immunization Client" },
+    date: input.onsetDate,
+    recordedDate: input.reportedDate,
+    seriousness: {
+      coding: [
+        {
+          system: "http://terminology.hl7.org/CodeSystem/adverse-event-seriousness",
+          code: input.isSerious ? "Serious" : "Non-serious",
+          display: input.isSerious ? "Serious" : "Non-serious",
+        },
+      ],
+    },
+    outcome: input.outcome
+      ? {
+          coding: [
+            {
+              system: "http://terminology.hl7.org/CodeSystem/adverse-event-outcome",
+              code: input.outcome,
+            },
+          ],
+        }
+      : undefined,
+    suspectEntity: [
+      {
+        instance: input.vaccinationId
+          ? { reference: `Immunization/${input.vaccinationId}`, display: input.vaccineName }
+          : { display: `${input.vaccineName}${input.batchNumber ? ` (Lot ${input.batchNumber})` : ""}` },
+        causality: input.causalityClassification
+          ? [
+              {
+                assessment: {
+                  text: input.causalityClassification,
+                },
+              },
+            ]
+          : undefined,
+      },
+    ],
+  };
+}
+
+/**
+ * Build an HL7 FHIR R4 MeasureReport resource for aggregate coverage / WHO DQA reporting.
+ */
+export function buildFhirMeasureReport(input: {
+  id: string;
+  measureUrl: string;
+  periodStart: string;
+  periodEnd: string;
+  organizationName: string;
+  groups: Array<{
+    code: string;
+    display: string;
+    numerator: number;
+    denominator: number;
+  }>;
+}): any {
+  return {
+    resourceType: "MeasureReport",
+    id: input.id,
+    status: "complete",
+    type: "summary",
+    measure: input.measureUrl,
+    date: new Date().toISOString(),
+    reporter: { display: input.organizationName },
+    period: {
+      start: input.periodStart,
+      end: input.periodEnd,
+    },
+    group: input.groups.map((g) => ({
+      code: {
+        coding: [
+          {
+            system: "https://vaxplan.org/fhir/measures",
+            code: g.code,
+            display: g.display,
+          },
+        ],
+      },
+      population: [
+        {
+          code: {
+            coding: [
+              {
+                system: "http://terminology.hl7.org/CodeSystem/measure-population",
+                code: "numerator",
+              },
+            ],
+          },
+          count: g.numerator,
+        },
+        {
+          code: {
+            coding: [
+              {
+                system: "http://terminology.hl7.org/CodeSystem/measure-population",
+                code: "denominator",
+              },
+            ],
+          },
+          count: g.denominator,
+        },
+      ],
+      measureScore:
+        g.denominator > 0
+          ? { value: Number(((g.numerator / g.denominator) * 100).toFixed(2)), unit: "%" }
+          : undefined,
+    })),
   };
 }
 

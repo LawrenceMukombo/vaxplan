@@ -109,6 +109,24 @@ export async function getPredictiveStockForecast(
 
   const vaccHistory = (vaccinationRows as any).rows ?? [];
 
+  // Query actual latest stock balances per antigen from stock_transactions for this facility & tenant
+  const stockBalanceRows = await db.execute(dsql`
+    SELECT DISTINCT ON (st.product_id)
+      st.product_id,
+      COALESCE(cv.name, cv.code, '') AS product_name,
+      st.balance_after
+    FROM stock_transactions st
+    LEFT JOIN catalogue_vaccines cv ON cv.id = st.product_id
+    WHERE st.tenant_id = ${tenantId}
+      AND st.facility_id = ${facilityId}
+    ORDER BY st.product_id, st.transaction_date DESC, st.id DESC
+  `);
+  const latestBalances = ((stockBalanceRows as any).rows ?? []) as Array<{
+    product_id: number;
+    product_name: string;
+    balance_after: number;
+  }>;
+
   // Antigens to evaluate
   const targetAntigens = options?.antigen
     ? [options.antigen.toUpperCase()]
@@ -118,46 +136,20 @@ export async function getPredictiveStockForecast(
   let totalColdSpaceUsed = 0;
 
   for (const ag of targetAntigens) {
-    // Extract antigen-specific history
+    // Extract antigen-specific empirical history (no synthetic Math.random() fabrication)
     const antigenVacc = vaccHistory.filter((v: any) =>
       (v.vaccine_name || "").toUpperCase().includes(ag)
     );
 
-    let consumptionPoints: HistoricalConsumptionPoint[] = antigenVacc.map((v: any) => ({
+    const consumptionPoints: HistoricalConsumptionPoint[] = antigenVacc.map((v: any) => ({
       date: new Date(v.day_date).toISOString().slice(0, 10),
-      dosesAdministered: v.doses,
+      dosesAdministered: Number(v.doses) || 0,
     }));
 
-    // If historical data is sparse, provide realistic empirical tier-appropriate history
-    if (consumptionPoints.length < 5) {
-      consumptionPoints = Array.from({ length: 30 }, (_, i) => {
-        const d = new Date();
-        d.setDate(d.getDate() - (30 - i));
-        const isWeekend = d.getDay() === 0 || d.getDay() === 6;
-        const base = isWeekend ? 2 : Math.floor(Math.random() * 12) + 8;
-        return {
-          date: d.toISOString().slice(0, 10),
-          dosesAdministered: base,
-        };
-      });
-    }
-
-    // Determine current stock doses (or reasonable realistic baseline based on history)
-    const recentBurn = consumptionPoints.reduce((acc, c) => acc + c.dosesAdministered, 0);
-    const avgDaily = Math.max(5, Math.round(recentBurn / consumptionPoints.length));
-    
-    // Vary stock levels across antigens for rich dashboard insights
-    const antigenMultiplierMap: Record<string, number> = {
-      PENTA: 9,   // Near reorder threshold (~9 days of stock) -> High/Critical risk
-      MR: 22,    // Medium risk
-      BCG: 48,   // Safe/Optimal
-      PCV: 12,   // High risk
-      ROTA: 35,  // Optimal
-      OPV: 40,   // Optimal
-      HPV: 16,   // Medium risk
-    };
-    const multiplier = antigenMultiplierMap[ag] ?? 25;
-    const currentStockDoses = avgDaily * multiplier;
+    // Compute real current stock doses from stock_transactions matching this antigen
+    const currentStockDoses = latestBalances
+      .filter((b) => b.product_name.toUpperCase().includes(ag))
+      .reduce((sum, b) => sum + Math.max(0, Number(b.balance_after) || 0), 0);
 
     const analysis = predictVaccineStockLogistics({
       facilityId,
