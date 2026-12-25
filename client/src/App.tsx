@@ -9,6 +9,8 @@ import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { AppSidebar } from "@/components/AppSidebar";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { I18nProvider } from "@/lib/i18n";
 import { SyncStatus } from "@/components/SyncStatus";
 import { ConflictBadge } from "@/components/ConflictBadge";
 import { useDeviceTokenBootstrap } from "@/hooks/useDeviceTokenBootstrap";
@@ -395,7 +397,6 @@ function AuthenticatedRouter({ user }: { user: User }) {
       <Route path="/plan-health" component={PlanHealth} />
       <Route path="/planning-actions" component={PlanningActions} />
       <Route path="/planning-evidence" component={PlanningEvidence} />
-      <Route path="/field-readiness" component={FieldReadiness} />
       <Route path="/notifications" component={Notifications} />
       <Route path="/sessions/history">
         {modules.sessions !== false ? (canAccessSessionPlanning(user) ? <SessionHistory /> : <AccessDeniedPage moduleName="Session History" />) : <ModuleDisabled moduleName="Sessions Hub" />}
@@ -617,6 +618,7 @@ function AuthenticatedLayout() {
                 <ConflictBadge />
                 <SyncStatus />
                 <OnlinePresence />
+                <LanguageSwitcher />
                 <ThemeToggle />
                 <span
                   className="hidden lg:inline-block font-mono text-[10px] text-muted-foreground select-none"
@@ -640,6 +642,8 @@ function AuthenticatedLayout() {
     </SidebarProvider>
   );
 }
+const PublicDocsPage = lazy(() => import("@/pages/PublicDocs"));
+
 function App() {
   const host = typeof window !== "undefined" ? window.location.hostname : "";
   const isResearch = host.startsWith("research.") || host.startsWith("reasearch.");
@@ -724,7 +728,7 @@ function App() {
           <Suspense fallback={<RouteFallback />}>
             <Switch>
               <Route path="/partnership-concept" component={PartnershipConceptPage} />
-              <Route path="/" component={lazy(() => import("@/pages/PublicDocs"))} />
+              <Route path="/" component={PublicDocsPage} />
               <Route component={NotFound} />
             </Switch>
           </Suspense>
@@ -768,10 +772,12 @@ function App() {
   }
   return (
     <AppErrorBoundary>
-      <QueryClientProvider client={queryClient}>
-        <UnauthenticatedUrlGuard />
-        {content}
-      </QueryClientProvider>
+      <I18nProvider>
+        <QueryClientProvider client={queryClient}>
+          <UnauthenticatedUrlGuard />
+          {content}
+        </QueryClientProvider>
+      </I18nProvider>
     </AppErrorBoundary>
   );
 }

@@ -261,16 +261,16 @@ export function IdleTimeoutController() {
           </DialogTitle>
           <DialogDescription className="text-base pt-2">
             You have been inactive. Your session will expire soon for security reasons.
-            <div className="text-3xl font-bold text-center my-6 tabular-nums text-foreground">
-              {formatTime(countdown)}
-            </div>
-            {hasUnsavedChanges && (
-              <div className="bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 p-3 rounded-md text-sm font-medium border border-amber-200 dark:border-amber-800 mb-4">
-                You have unsaved changes. Please stay signed in to continue editing, or save your work before leaving.
-              </div>
-            )}
           </DialogDescription>
         </DialogHeader>
+        <div className="text-3xl font-bold text-center my-4 tabular-nums text-foreground" aria-live="polite">
+          {formatTime(countdown)}
+        </div>
+        {hasUnsavedChanges && (
+          <div className="bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-200 p-3 rounded-md text-sm font-medium border border-amber-200 dark:border-amber-800 mb-2">
+            You have unsaved changes. Please stay signed in to continue editing, or save your work before leaving.
+          </div>
+        )}
         <DialogFooter className="flex flex-col sm:flex-row gap-2 mt-4">
           <Button variant="outline" onClick={handleSignOutNow} className="w-full sm:w-auto">
             Sign Out Now

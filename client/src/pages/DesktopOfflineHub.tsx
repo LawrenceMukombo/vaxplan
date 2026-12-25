@@ -501,7 +501,7 @@ export default function DesktopOfflineHub() {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-5xl space-y-8">
+    <div className="p-6 space-y-6 w-full">
       {/* Hidden file input for USB Air-Gap import */}
       <input
         type="file"
@@ -555,8 +555,12 @@ export default function DesktopOfflineHub() {
         <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
           {/* Card 1: Facilities */}
           <Card
+            role="button"
+            tabIndex={0}
+            aria-label={`Inspect ${localStats.facilities} cached facilities`}
             onClick={() => setDrillDownTab("facilities")}
-            className="border shadow-xs cursor-pointer hover:border-blue-500 transition-all hover:shadow-md active:scale-98 group bg-card"
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDrillDownTab("facilities"); } }}
+            className="border shadow-xs cursor-pointer hover:border-blue-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all hover:shadow-md active:scale-98 group bg-card"
           >
             <CardContent className="p-5 flex flex-col justify-between h-full">
               <div className="flex items-center justify-between">
@@ -577,8 +581,12 @@ export default function DesktopOfflineHub() {
 
           {/* Card 2: Villages */}
           <Card
+            role="button"
+            tabIndex={0}
+            aria-label={`Inspect ${localStats.villages} cached villages`}
             onClick={() => setDrillDownTab("villages")}
-            className="border shadow-xs cursor-pointer hover:border-emerald-500 transition-all hover:shadow-md active:scale-98 group bg-card"
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDrillDownTab("villages"); } }}
+            className="border shadow-xs cursor-pointer hover:border-emerald-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all hover:shadow-md active:scale-98 group bg-card"
           >
             <CardContent className="p-5 flex flex-col justify-between h-full">
               <div className="flex items-center justify-between">
@@ -599,8 +607,12 @@ export default function DesktopOfflineHub() {
 
           {/* Card 3: Microplans */}
           <Card
+            role="button"
+            tabIndex={0}
+            aria-label={`Inspect ${localStats.microplans} local microplans`}
             onClick={() => setDrillDownTab("microplans")}
-            className="border shadow-xs cursor-pointer hover:border-purple-500 transition-all hover:shadow-md active:scale-98 group bg-card"
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDrillDownTab("microplans"); } }}
+            className="border shadow-xs cursor-pointer hover:border-purple-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all hover:shadow-md active:scale-98 group bg-card"
           >
             <CardContent className="p-5 flex flex-col justify-between h-full">
               <div className="flex items-center justify-between">
@@ -621,8 +633,12 @@ export default function DesktopOfflineHub() {
 
           {/* Card 4: GIS Layers */}
           <Card
+            role="button"
+            tabIndex={0}
+            aria-label={`Inspect ${localStats.gisCache} GIS vector layers`}
             onClick={() => setDrillDownTab("gis")}
-            className="border shadow-xs cursor-pointer hover:border-amber-500 transition-all hover:shadow-md active:scale-98 group bg-card"
+            onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setDrillDownTab("gis"); } }}
+            className="border shadow-xs cursor-pointer hover:border-amber-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring transition-all hover:shadow-md active:scale-98 group bg-card"
           >
             <CardContent className="p-5 flex flex-col justify-between h-full">
               <div className="flex items-center justify-between">

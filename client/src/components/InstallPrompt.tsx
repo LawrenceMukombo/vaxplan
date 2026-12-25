@@ -126,8 +126,9 @@ export function InstallPrompt() {
             </Button>
           </div>
           <button
+            type="button"
             onClick={() => setUpdateReg(null)}
-            className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors shrink-0"
+            className="h-9 w-9 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors shrink-0"
             aria-label="Dismiss update prompt"
             data-testid="button-pwa-update-dismiss"
           >
@@ -141,7 +142,7 @@ export function InstallPrompt() {
   return (
     <div
       className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-4 sm:w-96 z-[9999] animate-in slide-in-from-bottom-4 duration-300"
-      role="banner"
+      role="region"
       aria-label="Install VaxPlan app"
       data-testid="pwa-install-prompt"
     >
@@ -182,8 +183,9 @@ export function InstallPrompt() {
 
         {/* Dismiss button */}
         <button
+          type="button"
           onClick={handleDismiss}
-          className="h-6 w-6 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors shrink-0"
+          className="h-9 w-9 rounded flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-accent transition-colors shrink-0"
           aria-label="Dismiss install prompt"
           data-testid="button-pwa-dismiss"
         >
