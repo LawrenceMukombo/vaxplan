@@ -58,16 +58,16 @@ export default function TemporalHistory() {
     queryKey: ["/api/entity-history/pending-approvals"],
   });
 
-  // Build query URL based on filters
+  // Build query URL based on filters (including asOfDate for point-in-time queries)
   const { data: historyVersions, isLoading, isError } = useQuery<any[]>({
-    queryKey: ["/api/entity-history/all", entityTypeFilter, statusFilter],
+    queryKey: ["/api/entity-history/all", entityTypeFilter, statusFilter, asOfDate],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (entityTypeFilter !== "all") params.set("entityType", entityTypeFilter);
       if (statusFilter !== "all") params.set("status", statusFilter);
+      if (asOfDate) params.set("asOfDate", asOfDate);
       const res = await fetch(`/api/entity-history/history?${params.toString()}`, { credentials: "include" });
       if (!res.ok) {
-        // Fallback demo mock if endpoint is returning structured list
         return [];
       }
       return res.json();
@@ -238,7 +238,7 @@ export default function TemporalHistory() {
   ];
 
   return (
-    <div className="p-6 space-y-6 max-w-[1600px] mx-auto">
+    <div className="p-6 space-y-6 w-full">
       {/* Page Header with As-Of Selector */}
       <div className="flex items-center justify-between flex-wrap gap-4 border-b pb-4">
         <div>

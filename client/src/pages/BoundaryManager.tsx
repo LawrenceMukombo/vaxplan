@@ -275,6 +275,8 @@ export default function BoundaryManager() {
       apiRequest("POST", "/api/boundaries/fetch", payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/boundaries"] });
+      qc.invalidateQueries({ queryKey: ["/api/provinces"] });
+      qc.invalidateQueries({ queryKey: ["/api/districts"] });
       setFetchOpen(false);
       toast({ title: "Boundary loaded successfully", description: `${selectedCountry?.name} Level ${selectedLevel} admin boundaries are now available on the map.` });
     },
@@ -287,6 +289,8 @@ export default function BoundaryManager() {
     mutationFn: async (payload: object) => apiRequest("POST", "/api/boundaries/upload", payload),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/api/boundaries"] });
+      qc.invalidateQueries({ queryKey: ["/api/provinces"] });
+      qc.invalidateQueries({ queryKey: ["/api/districts"] });
       setUploadOpen(false);
       setUploadFile(null);
       toast({ title: "GeoJSON uploaded successfully", description: "Admin boundaries are now available on the map." });
@@ -298,12 +302,13 @@ export default function BoundaryManager() {
 
   const csvUploadMutation = useMutation({
     mutationFn: async (hqs: any[]) => apiRequest("POST", "/api/boundaries/hq-upload", { hqs }),
-    onSuccess: async (res: any) => {
-      const data = await res.json();
+    onSuccess: (data: any) => {
       qc.invalidateQueries({ queryKey: ["/api/boundaries"] });
+      qc.invalidateQueries({ queryKey: ["/api/provinces"] });
+      qc.invalidateQueries({ queryKey: ["/api/districts"] });
       setCsvUploadOpen(false);
       setCsvUploadFile(null);
-      toast({ title: "HQ Coordinates Uploaded", description: `Updated ${data.updatedProvinces || 0} provinces and ${data.updatedDistricts || 0} districts.` });
+      toast({ title: "HQ Coordinates Uploaded", description: `Updated ${data?.updatedProvinces || 0} provinces and ${data?.updatedDistricts || 0} districts.` });
     },
     onError: (err: Error) => {
       toast({ title: "CSV Upload failed", description: err.message, variant: "destructive" });
@@ -447,7 +452,7 @@ export default function BoundaryManager() {
   }));
 
   return (
-    <div className="p-6 space-y-6 max-w-5xl">
+    <div className="p-6 space-y-6 w-full">
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">

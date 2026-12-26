@@ -10,6 +10,7 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { ThemeProvider } from "@/components/ThemeProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
+import { CountryThemeController } from "@/components/CountryThemeController";
 import { I18nProvider } from "@/lib/i18n";
 import { SyncStatus } from "@/components/SyncStatus";
 import { ConflictBadge } from "@/components/ConflictBadge";
@@ -781,6 +782,7 @@ function App() {
     <AppErrorBoundary>
       <I18nProvider>
         <QueryClientProvider client={queryClient}>
+          <CountryThemeController />
           <UnauthenticatedUrlGuard />
           {content}
         </QueryClientProvider>

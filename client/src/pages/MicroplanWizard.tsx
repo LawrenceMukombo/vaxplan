@@ -1981,10 +1981,10 @@ export default function MicroplanWizard({ prePlanType }: MicroplanWizardProps = 
         const cohorts = disaggregatePopulation(hit.totalPopulation, ratios);
         return {
           ...c,
-          targetPopulation: cohorts.totalPopulation > 0 ? String(cohorts.under1Population) : c.targetPopulation,
-          under5Population: cohorts.totalPopulation > 0 ? String(cohorts.under5Population) : c.under5Population,
-          totalCatchmentPopulation: hit.totalPopulation != null ? String(hit.totalPopulation) : c.totalCatchmentPopulation,
-          gridPop: hit.source === "worldpop" && hit.totalPopulation != null ? String(hit.totalPopulation) : c.gridPop,
+          targetPopulation: c.targetPopulation && c.targetPopulation !== "0" ? c.targetPopulation : (cohorts.totalPopulation > 0 ? String(cohorts.under1Population) : c.targetPopulation),
+          under5Population: c.under5Population && c.under5Population !== "0" ? c.under5Population : (cohorts.totalPopulation > 0 ? String(cohorts.under5Population) : c.under5Population),
+          totalCatchmentPopulation: c.totalCatchmentPopulation && c.totalCatchmentPopulation !== "0" ? c.totalCatchmentPopulation : (hit.totalPopulation != null ? String(hit.totalPopulation) : c.totalCatchmentPopulation),
+          gridPop: c.gridPop && c.gridPop !== "0" ? c.gridPop : (hit.source === "worldpop" && hit.totalPopulation != null ? String(hit.totalPopulation) : c.gridPop),
         };
       })
     );
@@ -4083,7 +4083,7 @@ export default function MicroplanWizard({ prePlanType }: MicroplanWizardProps = 
     // must not call the draft persistence endpoint (pending/approved plans are
     // intentionally read-only and the server rejects those writes).
     if (isReadOnly) {
-      if (active < 11) setActive(active + 1);
+      if (active < 12) setActive(active + 1);
       return;
     }
     const stepErrors = validationErrors.filter((error) => error.step === active);
@@ -4104,7 +4104,7 @@ export default function MicroplanWizard({ prePlanType }: MicroplanWizardProps = 
     if (ok) {
       // Mark the step we just saved as clean so auto-save doesn't re-fire it.
       savedSnapshots.current[active] = snap;
-      if (active < 11) setActive(active + 1);
+      if (active < 12) setActive(active + 1);
     }
   }
 
@@ -4219,7 +4219,11 @@ export default function MicroplanWizard({ prePlanType }: MicroplanWizardProps = 
         description: "Sent to district approvers. Track progress on the Approvals page.",
       });
       queryClient.invalidateQueries({ queryKey: ["/api/microplans"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/microplans", microplanId, "hydration"] });
       queryClient.invalidateQueries({ queryKey: ["/api/approvals"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/budget-items"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/planning-actions"] });
       // Commented out to prevent backward jump
       // setActive(12);
       setShowConfirmation(true);

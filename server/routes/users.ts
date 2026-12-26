@@ -1,8 +1,15 @@
 import { Router } from "express";
 import { z } from "zod";
+import { and, desc, eq } from "drizzle-orm";
 import { db } from "../db";
 import { storage } from "../storage";
-import { insertUserRoleSchema, userPermissions } from "@shared/schema";
+import {
+  insertUserRoleSchema,
+  userPermissions,
+  facilityStaff,
+  auditLogs,
+  pageViews,
+} from "@shared/schema";
 import { ROLE_PERMISSIONS } from "@shared/permissions";
 import { isAuthenticated } from "../auth";
 import { requireTenant } from "../auth/tenantResolver";
@@ -28,16 +35,39 @@ export const userPermissionsRouter = Router();
 
 // ─── USER ACCESS MANAGEMENT ENDPOINTS (/api/users) ─────────────────────────
 
-// GET /api/users with geographic scoping
+// GET /api/users with geographic scoping + linked facility_staff metadata
 usersRouter.get("/", isAuthenticated, requireTenant, requireAnyPermission(["users.view", "manage_users"]), async (req: any, res) => {
   try {
     const list = await storage.listUsers(req.tenantId);
-    const scope = await getGeoScope(req.dbUser!, req.tenantId);
-    if (scope.all) {
-      return res.json(list);
+    const staffRows = await db
+      .select({
+        id: facilityStaff.id,
+        userId: facilityStaff.userId,
+        name: facilityStaff.name,
+        role: facilityStaff.role,
+        facilityId: facilityStaff.facilityId,
+        phone: facilityStaff.phone,
+      })
+      .from(facilityStaff)
+      .where(eq(facilityStaff.tenantId, req.tenantId))
+      .catch(() => []);
+
+    const staffByUserId = new Map<string, any>();
+    for (const s of staffRows) {
+      if (s.userId) staffByUserId.set(s.userId, s);
     }
 
-    const filtered = list.filter((u: any) => {
+    const enriched = list.map((u: any) => ({
+      ...u,
+      linkedStaff: staffByUserId.get(u.id) ?? null,
+    }));
+
+    const scope = await getGeoScope(req.dbUser!, req.tenantId);
+    if (scope.all) {
+      return res.json(enriched);
+    }
+
+    const filtered = enriched.filter((u: any) => {
       if (u.isPlatformAdmin) return false;
 
       const targetGeo = {
@@ -528,6 +558,163 @@ userPermissionsRouter.patch("/:id", isAuthenticated, requireTenant, requireAnyPe
     res.status(500).json({ message: "Failed to update user permission" });
   }
 });
+
+// PATCH /api/users/:id/staff-link — Link or unlink a user account to a facility_staff record
+usersRouter.patch(
+  "/:id/staff-link",
+  isAuthenticated,
+  requireTenant,
+  requireAnyPermission(["users.edit", "manage_users", "staff.manage"]),
+  async (req: any, res) => {
+    try {
+      const schema = z.object({ staffId: z.number().int().positive().nullable() });
+      const { staffId } = schema.parse(req.body);
+
+      const targetUser = await storage.getUser(req.params.id);
+      if (!targetUser || targetUser.tenantId !== req.tenantId) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      if (!(await userHasAccessToUser(req.dbUser!, targetUser, req.tenantId))) {
+        return res.status(403).json({ message: "Forbidden: no management access to this user" });
+      }
+
+      // Unlink any existing staff record linked to this user within the tenant
+      await db
+        .update(facilityStaff)
+        .set({ userId: null, updatedAt: new Date() })
+        .where(and(eq(facilityStaff.tenantId, req.tenantId), eq(facilityStaff.userId, targetUser.id)));
+
+      let linked: any = null;
+      if (staffId !== null) {
+        const [updatedStaff] = await db
+          .update(facilityStaff)
+          .set({ userId: targetUser.id, updatedAt: new Date() })
+          .where(and(eq(facilityStaff.id, staffId), eq(facilityStaff.tenantId, req.tenantId)))
+          .returning();
+        if (!updatedStaff) {
+          return res.status(404).json({ message: "Staff member not found in this tenant" });
+        }
+        linked = updatedStaff;
+      }
+
+      await logAudit(req, staffId ? "link_user_staff" : "unlink_user_staff", "users", null, null, {
+        userId: targetUser.id,
+        staffId,
+      });
+
+      res.json({ success: true, userId: targetUser.id, linkedStaff: linked });
+    } catch (err: any) {
+      if (err?.name === "ZodError") {
+        return res.status(400).json({ message: "Invalid staffId payload", errors: err.errors });
+      }
+      console.error("PATCH /api/users/:id/staff-link failed:", err);
+      res.status(500).json({ message: "Failed to update user staff link" });
+    }
+  },
+);
+
+// GET /api/users/:id/activity — Full chronological history of ALL actions performed by a user (Admin/Owner)
+usersRouter.get(
+  "/:id/activity",
+  isAuthenticated,
+  requireTenant,
+  requireAnyPermission(["users.view", "manage_users", "audit.view"]),
+  async (req: any, res) => {
+    try {
+      const targetUser = await storage.getUser(req.params.id);
+      if (!targetUser || targetUser.tenantId !== req.tenantId) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      if (!(await userHasAccessToUser(req.dbUser!, targetUser, req.tenantId))) {
+        return res.status(403).json({ message: "Forbidden: no access to this user's activity history" });
+      }
+
+      const limit = Math.min(500, Math.max(10, Number(req.query.limit) || 200));
+      const actionFilter = typeof req.query.action === "string" && req.query.action !== "all" ? req.query.action : null;
+      const entityFilter = typeof req.query.entityType === "string" && req.query.entityType !== "all" ? req.query.entityType : null;
+
+      const conditions = [
+        eq(auditLogs.tenantId, req.tenantId),
+        eq(auditLogs.userId, targetUser.id),
+      ];
+      if (actionFilter) conditions.push(eq(auditLogs.action, actionFilter));
+      if (entityFilter) conditions.push(eq(auditLogs.entityType, entityFilter));
+
+      const [logs, views] = await Promise.all([
+        db
+          .select()
+          .from(auditLogs)
+          .where(and(...conditions))
+          .orderBy(desc(auditLogs.createdAt))
+          .limit(limit),
+        db
+          .select()
+          .from(pageViews)
+          .where(and(eq(pageViews.tenantId, req.tenantId), eq(pageViews.userId, targetUser.id)))
+          .orderBy(desc(pageViews.createdAt))
+          .limit(Math.min(200, limit))
+          .catch(() => []),
+      ]);
+
+      const auditEvents = logs.map((l: any) => ({
+        id: `audit-${l.id}`,
+        source: "audit" as const,
+        action: l.action,
+        title: String(l.action || "action").replace(/_/g, " "),
+        entityType: l.entityType,
+        entityId: l.entityId,
+        ipAddress: l.ipAddress,
+        occurredAt: l.createdAt,
+        oldValues: l.oldValues,
+        newValues: l.newValues,
+      }));
+
+      const navEvents = views.map((v: any) => ({
+        id: `nav-${v.id}`,
+        source: "navigation" as const,
+        action: "page_view",
+        title: v.pageTitle || v.path || "Page visit",
+        path: v.path,
+        ipAddress: v.ipAddress,
+        location: v.location,
+        occurredAt: v.createdAt,
+      }));
+
+      const events = [...auditEvents, ...navEvents]
+        .sort((a, b) => new Date(b.occurredAt || 0).getTime() - new Date(a.occurredAt || 0).getTime())
+        .slice(0, limit);
+
+      const now = Date.now();
+      const dayMs = 24 * 60 * 60 * 1000;
+      const last24Hours = events.filter((e) => e.occurredAt && now - new Date(e.occurredAt).getTime() <= dayMs).length;
+      const last7Days = events.filter((e) => e.occurredAt && now - new Date(e.occurredAt).getTime() <= 7 * dayMs).length;
+      const uniquePages = new Set(navEvents.map((v) => v.path).filter(Boolean)).size;
+      const lastSeenAt = events[0]?.occurredAt ?? (targetUser as any).lastLoginAt ?? null;
+      const isOnline = Boolean(lastSeenAt && now - new Date(lastSeenAt).getTime() <= 10 * 60 * 1000);
+
+      res.json({
+        userId: targetUser.id,
+        email: targetUser.email,
+        fullName: `${targetUser.firstName || ""} ${targetUser.lastName || ""}`.trim() || targetUser.email,
+        lastLoginAt: (targetUser as any).lastLoginAt ?? null,
+        totalReturned: events.length,
+        summary: {
+          isOnline,
+          totalEvents: events.length,
+          last24Hours,
+          last7Days,
+          uniquePages,
+          lastSeenAt,
+        },
+        events,
+        activities: logs,
+      });
+    } catch (err: any) {
+      console.error("GET /api/users/:id/activity failed:", err);
+      res.status(500).json({ message: "Failed to load user activity history" });
+    }
+  },
+);
 
 userPermissionsRouter.delete("/:id", isAuthenticated, requireTenant, requireAnyPermission(["permissions.assign", "manage_users"]), async (req: any, res) => {
   try {

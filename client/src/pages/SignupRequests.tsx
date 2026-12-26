@@ -74,6 +74,8 @@ export default function SignupRequests() {
       }),
     onSuccess: (_, vars) => {
       queryClient.invalidateQueries({ queryKey: ["/api/signup-requests"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
       setActive(null);
       setDecision(null);
       setReason("");
@@ -91,7 +93,7 @@ export default function SignupRequests() {
   });
 
   return (
-    <div className="container mx-auto px-4 py-6 space-y-6">
+    <div className="p-6 space-y-6 w-full">
       <div>
         <h1 className="text-2xl font-bold" data-testid="text-page-title">Access Requests</h1>
         <p className="text-sm text-muted-foreground">

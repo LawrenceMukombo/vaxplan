@@ -234,6 +234,7 @@ export function registerPasswordAuthRoutes(app: Express) {
       }
 
       await clearAttempts(key);
+      db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, dbUser.id)).catch(() => {});
 
       const userTenantId = dbUser.isPlatformAdmin ? (tenantId || dbUser.tenantId || "") : (dbUser.tenantId || "");
       const sessionUser = await buildSessionUser(dbUser, userTenantId);

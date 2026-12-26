@@ -16,6 +16,9 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { offlineDb } from "@/lib/offlineDb";
+import { syncEngine } from "@/lib/syncEngine";
+import { loadActiveTenant } from "@/lib/tenantCache";
+import { queryClient } from "@/lib/queryClient";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -70,10 +73,11 @@ export default function SyncConflicts() {
 
   const reload = useCallback(async () => {
     try {
+      const activeTid = loadActiveTenant()?.id;
       const all = (await offlineDb.conflictLog.toArray()) as AnyConflict[];
       setConflicts(
         all
-          .filter((c) => c.resolved !== true)
+          .filter((c) => c.resolved !== true && (!activeTid || !c.tenantId || c.tenantId === activeTid))
           .sort(
             (a, b) =>
               (b.detectedAt ?? b.resolvedAt ?? 0) - (a.detectedAt ?? a.resolvedAt ?? 0),
@@ -144,6 +148,13 @@ export default function SyncConflicts() {
         resolved: true,
         resolvedAt: Date.now(),
       } as any);
+      if (choice === "keep-local") {
+        const activeTid = c.tenantId || loadActiveTenant()?.id;
+        if (activeTid && typeof navigator !== "undefined" && navigator.onLine) {
+          syncEngine.flush(activeTid, { manual: true }).catch(() => {});
+        }
+      }
+      queryClient.invalidateQueries();
       await reload();
       toast({
         title:

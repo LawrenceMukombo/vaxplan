@@ -1,6 +1,7 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { Globe } from "lucide-react";
+import { resolveCountryBrand } from "@/components/CountryThemeController";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -83,10 +84,7 @@ export function TenantSwitcher() {
 
   if (!user) return null;
 
-  // Country switching is reserved for platform Super Admins. Every other account
-  // is pinned to its home country (enforced server-side in tenantContext and the
-  // switch-tenant endpoint), so the switcher is hidden entirely for them.
-  if (user.isPlatformAdmin !== true) return null;
+  const canSwitchCountry = user.isPlatformAdmin === true;
 
   // Resolve the active tenant from the live query, falling back to the cached
   // copy written by App.tsx (so the active country is known even offline).
@@ -94,6 +92,8 @@ export function TenantSwitcher() {
   const effectiveActive: CachedTenant | null = activeTenant
     ? (activeTenant as CachedTenant)
     : cachedActive;
+
+  const brand = resolveCountryBrand(effectiveActive as any);
 
   // Base list: live query → offline cache. Drop demo tenants from the picker.
   const baseList = ((tenants ?? loadTenantsCache()) as CachedTenant[]).filter(
@@ -103,49 +103,58 @@ export function TenantSwitcher() {
   // Always include the active tenant so the dropdown can never show a country
   // that isn't selectable, and never omit the one currently in use (PNG bug).
   const options = mergeWithActive(baseList, effectiveActive);
-
-  if (options.length < 2 && user.tenantId) {
-    // Single-tenant world for this user — no need for a switcher at all.
-    return null;
-  }
+  const showPicker = canSwitchCountry && (options.length >= 2 || !user.tenantId);
 
   const sorted = options.slice().sort((a, b) => a.name.localeCompare(b.name));
   const activeId = effectiveActive?.id ?? "";
 
   return (
     <div
-      className="bg-muted/30 border-b"
+      className="border-b text-white shadow-xs transition-all"
+      style={{ backgroundImage: brand.themeGradient }}
       data-testid="tenant-switcher"
     >
-      <div className="container mx-auto px-4 py-1.5 flex items-center justify-between gap-3 text-xs flex-wrap">
+      <div className="container mx-auto px-4 py-1.5 flex items-center justify-between gap-3 text-xs flex-wrap bg-black/15">
         <div className="flex items-center gap-2 min-w-0">
-          <span className="text-muted-foreground truncate">
-            Active country: <strong className="text-foreground">{effectiveActive?.name ?? "—"}</strong>
+          {brand.logoUrl ? (
+            <img
+              src={brand.logoUrl}
+              alt={`${brand.name} emblem`}
+              className="h-5 w-5 rounded-sm object-contain bg-white/90 p-0.5 shadow-xs shrink-0"
+              onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+            />
+          ) : (
+            <span className="text-sm leading-none shrink-0" aria-hidden="true">{brand.flagEmoji}</span>
+          )}
+          <span className="text-white/90 truncate drop-shadow-xs">
+            Active country: <strong className="text-white font-semibold">{effectiveActive?.name ?? brand.officialName}</strong>
           </span>
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
-          <Globe className="h-3.5 w-3.5 opacity-70" />
-          <Select
-            value={activeId}
-            onValueChange={(v) => v && v !== activeId && switchTenant.mutate(v)}
-            disabled={switchTenant.isPending}
-          >
-            <SelectTrigger
-              className="h-7 text-xs bg-background min-w-[220px]"
-              data-testid="select-active-tenant"
+        {showPicker && (
+          <div className="flex items-center gap-2 shrink-0">
+            <Globe className="h-3.5 w-3.5 text-white/90" aria-hidden="true" />
+            <Select
+              value={activeId}
+              onValueChange={(v) => v && v !== activeId && switchTenant.mutate(v)}
+              disabled={switchTenant.isPending}
             >
-              <SelectValue placeholder="Choose country…" />
-            </SelectTrigger>
-            <SelectContent>
-              {sorted.map((t) => (
-                <SelectItem key={t.id} value={t.id} data-testid={`option-tenant-${t.code}`}>
-                  {t.name}{t.countryCode ? ` · ${t.countryCode}` : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+              <SelectTrigger
+                className="h-7 text-xs bg-background/95 text-foreground border-white/30 min-w-[220px]"
+                data-testid="select-active-tenant"
+              >
+                <SelectValue placeholder="Choose country…" />
+              </SelectTrigger>
+              <SelectContent>
+                {sorted.map((t) => (
+                  <SelectItem key={t.id} value={t.id} data-testid={`option-tenant-${t.code}`}>
+                    {t.name}{t.countryCode ? ` · ${t.countryCode}` : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
       </div>
     </div>
   );

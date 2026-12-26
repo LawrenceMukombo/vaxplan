@@ -276,7 +276,7 @@ export default function CountryOnboarding() {
   // admins are scoped to their own country and must never create new ones.
   if (!authLoading && !isPlatformAdmin) {
     return (
-      <div className="p-6 max-w-2xl mx-auto">
+      <div className="p-6 w-full">
         <Card className="border-destructive/30 bg-destructive/5">
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-lg">
@@ -340,6 +340,7 @@ export default function CountryOnboarding() {
       apiRequest("POST", "/api/admin/tenants", payload),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["/api/public/tenants"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/admin/tenants"] });
       setDialogOpen(false);
       setForm(DEFAULTS);
       toast({
@@ -499,7 +500,7 @@ export default function CountryOnboarding() {
   const displayTenants = allTenants ?? tenants ?? [];
 
   return (
-    <div className="p-6 space-y-6 max-w-6xl">
+    <div className="p-6 space-y-6 w-full">
       {/* ─── Header ───────────────────────────────── */}
       <div className="flex items-center justify-between gap-4 flex-wrap">
         <div>

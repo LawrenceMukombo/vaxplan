@@ -1,5 +1,7 @@
 import { useQuery, useMutation } from "@tanstack/react-query";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, lazy, Suspense } from "react";
+const CampaignRealTimeDashboard = lazy(() => import("@/pages/CampaignRealTimeDashboard"));
+const CampaignSummarySheets = lazy(() => import("@/pages/CampaignSummarySheets"));
 import { useLocation } from "wouter";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -494,7 +496,7 @@ export default function MicroplanList({ planType, initialTab }: MicroplanListPro
   ], [permissionState, planType, setLocation]);
 
   return (
-    <div className="container mx-auto px-4 py-8 space-y-6 max-w-7xl font-sans">
+    <div className="p-6 space-y-6 w-full font-sans">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-6">
         <div>
           <h1 className="text-3xl font-extrabold tracking-tight text-foreground flex items-center gap-2">
@@ -594,21 +596,15 @@ export default function MicroplanList({ planType, initialTab }: MicroplanListPro
         </div>
 
         <TabsContent value="realtime" className="mt-0 focus-visible:outline-none">
-          <MicroplanRollupDashboard
-            initialPlanType="campaign"
-            onOpenPlan={(planId, pType) => {
-              setLocation(`/microplans/${pType.includes("campaign") ? "campaigns" : "routine"}/${planId}`);
-            }}
-          />
+          <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading real-time campaign dashboard...</div>}>
+            <CampaignRealTimeDashboard />
+          </Suspense>
         </TabsContent>
 
         <TabsContent value="summary" className="mt-0 focus-visible:outline-none">
-          <MicroplanRollupDashboard
-            initialPlanType="campaign"
-            onOpenPlan={(planId, pType) => {
-              setLocation(`/microplans/${pType.includes("campaign") ? "campaigns" : "routine"}/${planId}`);
-            }}
-          />
+          <Suspense fallback={<div className="p-6 text-sm text-muted-foreground">Loading campaign summary sheets...</div>}>
+            <CampaignSummarySheets />
+          </Suspense>
         </TabsContent>
 
         <TabsContent value="rollup" className="mt-0 focus-visible:outline-none">

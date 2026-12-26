@@ -370,6 +370,7 @@ export default function Surveillance() {
     onSuccess: (updated) => {
 
       queryClient.invalidateQueries({ queryKey: ["/api/surveillance/cases"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/surveillance/cases/kpis"] });
 
       setSelectedCase(updated);
 

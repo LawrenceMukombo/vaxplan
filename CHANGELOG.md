@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.1.0] - 2026-12-26
+
+### Added
+- **Country National Themes, Gradients, Logos & Dynamic Favicons (`CountryThemeController.tsx`, `TenantSwitcher.tsx`, `AppSidebar.tsx`):**
+  - Selected country automatically applies its national color gradient (`themeGradient`) across the top country bar and sidebar accent strip, displays the country/ministry logo or coat of arms in the header and sidebar, sets `:root` CSS variables (`--country-primary`, `--country-gradient`, `--country-flag-1..4`), and dynamically updates the browser tab favicon and `<title>`.
+- **User Management Last-Login Timestamp, Staff Linking & Full Per-User Activity History (`migrations/0028_user_last_login_timestamp.sql`, `server/routes/users.ts`, `UserManagement.tsx`):**
+  - Added `users.last_login_at` recorded on every successful sign-in and displayed with date + timestamp in the User Management registry and detail dialogs.
+  - Added 1-click user-to-staff linking (`PATCH /api/users/:id/staff-link`) connecting user accounts to `facility_staff` records with a dedicated **Linked Staff** column and selector.
+  - Added full per-user activity history (`GET /api/users/:id/activity` combining `audit_logs` and `page_views`) with a 1-click **Activity** button per user so admins and owners can inspect all actions, entity changes, IPs, and timestamps performed by each user.
+
+### Fixed
+- **Workflow & Wizard End-to-End Linkage Fixes:**
+  - `MicroplanWizard.tsx`: Enabled linear Next navigation through Step 12 and added downstream cache invalidations (`hydration`, `sessions`, `budget-items`, `planning-actions`) on submit.
+  - `MicroplanList.tsx`: Wired SIA `realtime` and `summary` tabs to `CampaignRealTimeDashboard` and `CampaignSummarySheets` instead of duplicate rollup components.
+  - `Approvals.tsx`: Fixed national-level eligibility check to verify preceding provincial approval and added downstream entity cache invalidations.
+  - `BoundaryManager.tsx` & `TemporalHistory.tsx`: Fixed HQ CSV upload `res.json()` runtime crash, added `provinces`/`districts` cache invalidations, and wired `asOfDate` into Temporal History queries.
+  - `CountryOnboarding.tsx`, `Surveillance.tsx`, `Defaulters.tsx`, `SignupRequests.tsx`: Added missing `admin/tenants`, `surveillance/cases/kpis`, `reminders/effectiveness`, and `admin/users` cache invalidations.
+  - `DesktopOfflineHub.tsx` & `SyncConflicts.tsx`: Fixed `"global"` tenantId mismatch when caching bundles, scoped conflict triage to active tenant, and wired `syncEngine.flush()` + cache invalidation on conflict retry.
+
 ## [2.0.0] - 2026-12-26
 
 ### Added

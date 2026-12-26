@@ -1,6 +1,7 @@
 import { useLocation, Link } from "wouter";
 import { useState, useEffect } from "react";
 import { versionLabel, APP_VERSION, formatBuildTime } from "@/lib/version";
+import { resolveCountryBrand } from "@/components/CountryThemeController";
 import {
   Sidebar,
   SidebarContent,
@@ -472,18 +473,46 @@ export function AppSidebar({ user }: AppSidebarProps) {
     ? approvalRequests.filter((r) => r.status === "pending").length
     : undefined;
 
+  const countryBrand = resolveCountryBrand(tenant as any);
+
   return (
     <Sidebar collapsible="icon">
+      <div className="h-1 w-full shrink-0" style={{ backgroundImage: countryBrand.themeGradient }} aria-hidden="true" />
       <SidebarHeader className={isCollapsed ? "p-2 flex flex-col items-center justify-center gap-2" : "p-3 border-b border-sidebar-border/40"}>
         {isCollapsed ? (
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary via-sky-600 to-sky-700 text-white shadow-md shadow-primary/30 ring-1 ring-white/20 shrink-0" title={`VaxPlan v${APP_VERSION}`}>
-            <HeartPulse className="h-4 w-4" />
+          <div
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-md ring-1 ring-white/20 shrink-0 overflow-hidden"
+            style={{ backgroundImage: countryBrand.themeGradient }}
+            title={`VaxPlan v${APP_VERSION} · ${countryBrand.officialName}`}
+          >
+            {countryBrand.logoUrl ? (
+              <img
+                src={countryBrand.logoUrl}
+                alt={`${countryBrand.name} logo`}
+                className="h-7 w-7 object-contain bg-white/95 rounded-lg p-0.5"
+                onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+              />
+            ) : (
+              <HeartPulse className="h-4 w-4" />
+            )}
           </div>
         ) : (
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5 min-w-0">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-primary via-sky-600 to-sky-700 text-white shadow-md shadow-primary/30 ring-1 ring-white/20 shrink-0">
-                <HeartPulse className="h-5 w-5" />
+              <div
+                className="flex h-9 w-9 items-center justify-center rounded-xl text-white shadow-md ring-1 ring-white/20 shrink-0 overflow-hidden"
+                style={{ backgroundImage: countryBrand.themeGradient }}
+              >
+                {countryBrand.logoUrl ? (
+                  <img
+                    src={countryBrand.logoUrl}
+                    alt={`${countryBrand.name} logo`}
+                    className="h-7 w-7 object-contain bg-white/95 rounded-lg p-0.5"
+                    onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
+                  />
+                ) : (
+                  <HeartPulse className="h-5 w-5" />
+                )}
               </div>
               <div className="flex flex-col min-w-0">
                 <div className="flex items-center gap-1.5">

@@ -4,6 +4,22 @@ This document tracks technical releases, architectural updates, database migrati
 
 ---
 
+## Release v2.1.0 (2026-12-26) — Workflow Linkage, User Activity & Country National Themes
+
+### Highlights
+- **Dynamic Country National Themes & Branding:** Switching countries dynamically updates the top country bar and sidebar accent with national color gradients, renders the active Ministry logo / coat of arms, updates `:root` CSS theme variables, and switches the browser favicon and page title.
+- **User Management Enhancements (`migrations/0028_user_last_login_timestamp.sql`):**
+  - Tracks and displays `last_login_at` (date + timestamp) for every user.
+  - Links/unlinks user accounts to `facility_staff` records (`PATCH /api/users/:id/staff-link`).
+  - Exposes a full chronological **User Activity History** (`GET /api/users/:id/activity` merging `audit_logs` + `page_views`) accessible in 1 click per user for admins and owners.
+- **Workflow & Wizard Integrity Fixes:** Repaired stage linkage, eligibility checks, and cross-module cache invalidations across `MicroplanWizard`, `MicroplanList`, `Approvals`, `BoundaryManager`, `TemporalHistory`, `CountryOnboarding`, `Surveillance`, `Defaulters`, `SignupRequests`, `DesktopOfflineHub`, and `SyncConflicts`.
+
+### Upgrade notes (v2.0.0 → v2.1.0)
+1. Apply additive migration `migrations/0028_user_last_login_timestamp.sql` before restarting PM2.
+2. Rebuild with `npm run build` and restart PM2.
+
+---
+
 ## Release v2.0.0 (2026-12-26) — Global Standards & GIS Spatial Intelligence
 
 ### Highlights

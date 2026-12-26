@@ -304,6 +304,7 @@ export const users = pgTable("users", {
   // Per-user notification preferences. Currently honoured: { supervisionDigest: boolean }.
   // Default is "opt-in" (key absent or true → digest is sent); set to false to opt out.
   notificationPrefs: jsonb("notification_prefs").default({}).notNull(),
+  lastLoginAt: timestamp("last_login_at"),
   createdAt: timestamp("created_at").defaultNow(),
   updatedAt: timestamp("updated_at").defaultNow(),
 }, (table) => [

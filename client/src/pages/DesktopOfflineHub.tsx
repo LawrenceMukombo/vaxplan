@@ -216,6 +216,8 @@ export default function DesktopOfflineHub() {
         villagesCount = vils.length;
       }
 
+      const activeTenantId = (typeof window !== "undefined" ? JSON.parse(localStorage.getItem("vaxplan_active_tenant") || "{}")?.id : null) || "global";
+
       // Step 3: Microplans
       setBundleProgress(75);
       setBundleStatusText("Downloading operational microplans...");
@@ -224,7 +226,7 @@ export default function DesktopOfflineHub() {
         await offlineDb.microplans.bulkPut(
           plans.map((p: any) => ({
             id: p.id,
-            tenantId: p.tenantId || "global",
+            tenantId: p.tenantId || activeTenantId,
             name: p.name || `Microplan #${p.id}`,
             year: p.year || new Date().getFullYear(),
             status: p.status || "draft",
@@ -245,7 +247,7 @@ export default function DesktopOfflineHub() {
       if (bnd && (bnd.type === "FeatureCollection" || Array.isArray(bnd.features))) {
         await offlineDb.gisCache.put({
           key: "boundaries_district",
-          tenantId: "global",
+          tenantId: activeTenantId,
           geojson: bnd,
           cachedAt: Date.now(),
         });

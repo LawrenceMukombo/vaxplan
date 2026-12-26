@@ -238,6 +238,7 @@ export default function Defaulters() {
         description: `SMS sent to caregiver of ${row.name}.`,
       });
       queryClient.invalidateQueries({ queryKey: ["/api/reminders/recent"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/reminders/effectiveness"] });
     },
     onError: (err: any, row) => {
       toast({
@@ -271,6 +272,7 @@ export default function Defaulters() {
         description: data.message,
       });
       queryClient.invalidateQueries({ queryKey: ["/api/reminders/recent"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/reminders/effectiveness"] });
     },
     onError: (err: any) => {
       toast({

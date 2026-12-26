@@ -291,6 +291,12 @@ export default function Approvals() {
     onSuccess: (result: any, variables) => {
       queryClient.invalidateQueries({ queryKey: ["/api/approvals"] });
       queryClient.invalidateQueries({ queryKey: ["/api/microplans"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/population"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/budget-items"] });
+      if (selectedMicroplanId) {
+        queryClient.invalidateQueries({ queryKey: ["/api/microplans", selectedMicroplanId, "hydration"] });
+      }
       setSelectedRequest(null);
       setActionType(null);
       setComment("");
@@ -346,11 +352,14 @@ export default function Approvals() {
         }
       }
       if (level === "national") {
+        const provincialApproved = (requests ?? []).some(
+          (r) => r.entityType === "microplan" && r.entityId === item.entityId && r.currentLevel === "provincial" && r.status === "approved"
+        );
         const districtApproved = (requests ?? []).some(
           (r) => r.entityType === "microplan" && r.entityId === item.entityId && r.currentLevel === "district" && r.status === "approved"
         );
-        if (!districtApproved) {
-          return { eligible: false, reason: "Preceding District review not yet approved", precedingApproved: false };
+        if (!provincialApproved && !districtApproved) {
+          return { eligible: false, reason: "Preceding Provincial review not yet approved", precedingApproved: false };
         }
       }
     }
@@ -377,6 +386,9 @@ export default function Approvals() {
     onSuccess: (data: any, variables) => {
       queryClient.invalidateQueries({ queryKey: ["/api/approvals"] });
       queryClient.invalidateQueries({ queryKey: ["/api/microplans"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/sessions"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/population"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/budget-items"] });
       setSelectedRequestIds([]);
       setIsBulkDialogOpen(false);
       setBulkComment("");

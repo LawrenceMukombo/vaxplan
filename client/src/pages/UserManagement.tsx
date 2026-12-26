@@ -734,6 +734,34 @@ export default function UserManagement() {
   const [geoFilterDistrictId, setGeoFilterDistrictId] = useState<number | null>(null);
   const [geoFilterFacilityId, setGeoFilterFacilityId] = useState<number | null>(null);
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
+  const [activityUser, setActivityUser] = useState<User | null>(null);
+  const { data: tenantStaff = [] } = useQuery<any[]>({
+    queryKey: ["/api/staff"],
+    queryFn: async () => {
+      const r = await fetch("/api/staff", { credentials: "include" });
+      return r.ok ? r.json() : [];
+    },
+  });
+  const staffLinkMutation = useMutation({
+    mutationFn: async ({ userId, staffId }: { userId: string; staffId: number | null }) => {
+      const r = await fetch(`/api/users/${encodeURIComponent(userId)}/staff-link`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        credentials: "include",
+        body: JSON.stringify({ staffId }),
+      });
+      if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.message || "Failed to update staff link");
+      return r.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/users"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/staff"] });
+      toast({ title: "Staff Link Updated", description: "User account staff linkage has been saved." });
+    },
+    onError: (err: any) => {
+      toast({ title: "Staff Link Failed", description: err?.message || "Could not update staff link", variant: "destructive" });
+    },
+  });
   const [historyUser, setHistoryUser] = useState<User | null>(null);
   const [isEditing, setIsEditing] = useState(false);
 
@@ -1593,6 +1621,33 @@ export default function UserManagement() {
       },
     },
     {
+      key: "lastLoginAt",
+      header: "Last Logged In",
+      sortable: true,
+      render: (u: User) => (
+        <span className="text-xs font-mono text-muted-foreground whitespace-nowrap">
+          {(u as any).lastLoginAt ? new Date((u as any).lastLoginAt).toLocaleString() : "Never"}
+        </span>
+      ),
+    },
+    {
+      key: "linkedStaff",
+      header: "Linked Staff",
+      sortable: false,
+      render: (u: User) => {
+        const staff = (u as any).linkedStaff;
+        if (!staff) {
+          return <span className="text-xs text-muted-foreground">Not linked</span>;
+        }
+        return (
+          <div className="text-xs">
+            <div className="font-medium text-foreground">{staff.name}</div>
+            {staff.role && <div className="text-[10px] text-muted-foreground capitalize">{String(staff.role).replace(/_/g, " ")}</div>}
+          </div>
+        );
+      },
+    },
+    {
       key: "isActive",
       header: "Status",
       sortable: true,
@@ -1620,6 +1675,16 @@ export default function UserManagement() {
           <Button
             size="sm"
             variant="outline"
+            onClick={() => setActivityUser(u)}
+            className="rounded-xl py-1 px-2.5 flex items-center justify-center gap-1 text-xs font-semibold"
+            title="View full chronological history of ALL actions performed by this user"
+          >
+            <Activity className="h-3.5 w-3.5 text-indigo-500" />
+            <span>Activity</span>
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
             onClick={() => setHistoryUser(u)}
             className="rounded-xl py-1 px-2.5 flex items-center justify-center gap-1 text-xs font-semibold"
             title="View full role, assignment, and employment history"
@@ -1633,7 +1698,7 @@ export default function UserManagement() {
   ], [geoMaps, canUpdateUsers]);
 
   return (
-    <div className="container mx-auto p-6 max-w-7xl animate-in fade-in duration-300">
+    <div className="p-6 space-y-6 w-full animate-in fade-in duration-300">
       {/* Header section with rich dark theme elements */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-border pb-6 mb-8">
         <div>
@@ -2493,6 +2558,34 @@ export default function UserManagement() {
               </TabsContent>
 
               <TabsContent value="activity" className="space-y-4">
+                <div className="rounded-xl border bg-muted/20 p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-xs space-y-0.5">
+                    <div className="font-semibold text-foreground">Link User Account to Health Facility Staff Record</div>
+                    <div className="text-muted-foreground">
+                      Last logged in: <strong className="font-mono">{(selectedUser as any).lastLoginAt ? new Date((selectedUser as any).lastLoginAt).toLocaleString() : "Never"}</strong>
+                    </div>
+                  </div>
+                  <select
+                    aria-label="Linked staff member"
+                    value={String((selectedUser as any).linkedStaff?.id ?? "")}
+                    disabled={staffLinkMutation.isPending}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      staffLinkMutation.mutate({
+                        userId: selectedUser.id,
+                        staffId: val ? Number(val) : null,
+                      });
+                    }}
+                    className="rounded-xl border bg-background px-3 py-1.5 text-xs min-w-[240px]"
+                  >
+                    <option value="">— Not linked to a staff member —</option>
+                    {tenantStaff.map((s: any) => (
+                      <option key={s.id} value={String(s.id)}>
+                        {s.name}{s.role ? ` (${String(s.role).replace(/_/g, " ")})` : ""}
+                      </option>
+                    ))}
+                  </select>
+                </div>
                 <UserActivityProfile user={selectedUser} />
               </TabsContent>
             </Tabs>
@@ -2518,6 +2611,23 @@ export default function UserManagement() {
           </DialogContent>
         </Dialog>
       )}
+
+      {/* Full Per-User Activity History Dialog (Admin & Owner) */}
+      <Dialog open={!!activityUser} onOpenChange={(open) => { if (!open) setActivityUser(null); }}>
+        <DialogContent className="max-w-4xl max-h-[88vh] overflow-y-auto bg-card border border-border text-foreground rounded-3xl shadow-2xl p-6">
+          <DialogHeader>
+            <DialogTitle className="text-xl font-extrabold flex items-center gap-2">
+              <Activity className="h-5 w-5 text-indigo-500" />
+              Full Activity History — {activityUser ? (`${activityUser.firstName || ""} ${activityUser.lastName || ""}`.trim() || activityUser.email) : ""}
+            </DialogTitle>
+            <DialogDescription>
+              Complete audit log of all actions, record changes, and page visits performed by this user. Last logged in:{" "}
+              <strong>{(activityUser as any)?.lastLoginAt ? new Date((activityUser as any).lastLoginAt).toLocaleString() : "Never"}</strong>
+            </DialogDescription>
+          </DialogHeader>
+          {activityUser && <UserActivityProfile user={activityUser} />}
+        </DialogContent>
+      </Dialog>
 
       {/* CSV bulk import dialog */}
       <Dialog open={isImporting} onOpenChange={(o) => { if (!importInFlight) setIsImporting(o); }}>
