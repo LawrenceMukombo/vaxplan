@@ -743,18 +743,7 @@ export default function MicroplanPrintView() {
             url="https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png"
           />
           */}
-          {(() => {
-            const config = BASEMAP_CONFIGS[basemap] || BASEMAP_CONFIGS.positron;
-            return (
-              <TileLayer
-                key={basemap}
-                url={config.url}
-                attribution={config.attribution}
-                maxNativeZoom={config.maxNativeZoom}
-                maxZoom={config.maxZoom || 19}
-              />
-            );
-          })()}
+          <BasemapTileLayer basemap={basemap} />
           {/* Facility pin */}
           <Marker position={mapCenter}>
             <Popup>

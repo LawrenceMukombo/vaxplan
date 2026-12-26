@@ -312,7 +312,7 @@ function applyDynamicCartoKey(provider: BasemapProvider): BasemapProvider {
     if (activeKey) {
       return {
         ...provider,
-        tileUrl: `${baseUrl}?api_key=${encodeURIComponent(activeKey)}`,
+        tileUrl: `${baseUrl}?key=${encodeURIComponent(activeKey)}`,
       };
     }
     return {
@@ -323,7 +323,7 @@ function applyDynamicCartoKey(provider: BasemapProvider): BasemapProvider {
   if (provider.id === "vaxplan_light" && activeKey) {
     return {
       ...provider,
-      tileUrl: `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?api_key=${encodeURIComponent(activeKey)}`,
+      tileUrl: `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(activeKey)}`,
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
     };
@@ -331,7 +331,7 @@ function applyDynamicCartoKey(provider: BasemapProvider): BasemapProvider {
   if (provider.id === "vaxplan_dark" && activeKey) {
     return {
       ...provider,
-      tileUrl: `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?api_key=${encodeURIComponent(activeKey)}`,
+      tileUrl: `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?key=${encodeURIComponent(activeKey)}`,
       attribution:
         '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
     };
