@@ -36,6 +36,7 @@ import {
   ChevronLeft,
   Settings2,
   Clock,
+  ShieldCheck,
   ShieldAlert,
   ArrowUpDown,
   ArrowUp,
@@ -902,7 +903,7 @@ export default function CampaignRealTimeDashboard() {
   };
 
   return (
-    <div className="container mx-auto px-4 py-8 max-w-7xl space-y-8">
+    <div className="p-6 space-y-6 w-full">
       {/* Header & Live Control Center */}
       <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-6 pb-6 border-b border-border/80">
         <div className="space-y-2 max-w-3xl">

@@ -595,6 +595,14 @@ export default function LoginPage() {
 
       {/* Footer */}
       <footer className="py-4 text-center text-xs text-muted-foreground flex flex-col sm:flex-row items-center justify-center gap-2 sm:gap-3 px-4">
+        <a
+          href="/rollout-calculator"
+          className="font-medium text-primary hover:underline"
+          data-testid="link-public-rollout-calculator"
+        >
+          National / Provincial / District Rollout Budget Calculator (Free, No Login)
+        </a>
+        <span className="hidden sm:inline opacity-30">•</span>
         <span>© {new Date().getFullYear()} VaxPlan · Multi-Tenant Health Microplanning Platform</span>
         <span className="hidden sm:inline opacity-30">•</span>
         <span className="text-[10px] text-muted-foreground/40 font-mono">

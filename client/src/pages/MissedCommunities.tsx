@@ -24,7 +24,13 @@ import {
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { getTenantMapDefaults, getTenantMaxBounds } from "@/lib/tenantGeo";
-import { AlertTriangle, MapPin, Target, ArrowRight, RefreshCw, Layers } from "lucide-react";
+import { AlertTriangle, MapPin, Target, ArrowRight, RefreshCw, Layers, Sparkles } from "lucide-react";
+import { TrafficLightBadge } from "@/components/TrafficLightBadge";
+import {
+  assessCommunityVulnerability,
+  HTR_TAXONOMY_LABELS,
+  type HtrPopulationCategory,
+} from "@/lib/zeroDoseIntelligence";
 import { GeoCascadeFilter } from "@/components/GeoCascadeFilter";
 import {
   BasemapSwitcher,
@@ -86,6 +92,7 @@ export default function MissedCommunities() {
   const [districtId, setDistrictId] = useState<number | null>(null);
   const [facilityId, setFacilityId] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [htrCategory, setHtrCategory] = useState<HtrPopulationCategory>("all");
   const [basemap, setBasemap] = usePersistedBasemap("positron");
 
   const { data: tenantInfo } = useQuery<any>({
@@ -106,7 +113,34 @@ export default function MissedCommunities() {
   });
 
   const allRows = data?.results ?? [];
-  const rows = allRows;
+  const rows = useMemo(() => {
+    if (htrCategory === "all") return allRows;
+    return allRows.filter((r) => {
+      const intel = assessCommunityVulnerability({
+        villageName: r.villageName,
+        missedCount: r.unservedEstimate,
+        denominator: r.registeredPopulation,
+        isHardToReach: r.isHardToReach,
+        distanceKm: r.distanceKm,
+        grid3Evidence: r.grid3Evidence,
+      });
+      return intel.inferredCategory === htrCategory;
+    });
+  }, [allRows, htrCategory]);
+
+  const topIntelligence = useMemo(() => {
+    return rows.slice(0, 3).map((r) => ({
+      row: r,
+      intel: assessCommunityVulnerability({
+        villageName: r.villageName,
+        missedCount: r.unservedEstimate,
+        denominator: r.registeredPopulation,
+        isHardToReach: r.isHardToReach,
+        distanceKm: r.distanceKm,
+        grid3Evidence: r.grid3Evidence,
+      }),
+    }));
+  }, [rows]);
 
   const mapped = rows.filter((r) => r.latitude != null && r.longitude != null);
 
@@ -161,7 +195,7 @@ export default function MissedCommunities() {
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl">
+    <div className="p-6 space-y-6 w-full">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <h1 className="text-2xl font-bold flex items-center gap-2">
@@ -205,13 +239,24 @@ export default function MissedCommunities() {
             strictCascade
             testIdPrefix="missed-geo"
           />
-          <div className="grid sm:grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-4 gap-3">
             <div className="space-y-1">
               <Label className="text-xs uppercase text-muted-foreground">Antigen</Label>
               <Select value={antigen} onValueChange={setAntigen}>
                 <SelectTrigger data-testid="select-antigen"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   {DEFAULT_ANTIGENS.map((a) => <SelectItem key={a} value={a}>{a}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs uppercase text-muted-foreground">WHO HTR Taxonomy (§3.5.4)</Label>
+              <Select value={htrCategory} onValueChange={(v) => setHtrCategory(v as HtrPopulationCategory)}>
+                <SelectTrigger data-testid="select-missed-htr"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(HTR_TAXONOMY_LABELS) as HtrPopulationCategory[]).map((k) => (
+                    <SelectItem key={k} value={k}>{HTR_TAXONOMY_LABELS[k]}</SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
@@ -226,7 +271,7 @@ export default function MissedCommunities() {
             </div>
             <div className="space-y-1 flex flex-col justify-end">
               <Label className="text-xs uppercase text-muted-foreground">Results</Label>
-              <div className="flex items-center gap-2 text-sm">
+              <div className="flex items-center gap-2 text-sm flex-wrap">
                 <Badge variant="secondary">{rows.length} villages</Badge>
                 <Badge className="bg-rose-500/10 text-rose-700 border-rose-200" variant="secondary">
                   {selected.size} selected
@@ -234,6 +279,25 @@ export default function MissedCommunities() {
               </div>
             </div>
           </div>
+          {topIntelligence.length > 0 && (
+            <div className="pt-3 border-t grid grid-cols-1 md:grid-cols-3 gap-3">
+              {topIntelligence.map(({ row, intel }) => (
+                <div key={row.villageId} className="rounded-lg border bg-muted/20 p-3 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold truncate flex items-center gap-1">
+                      <Sparkles className="h-3.5 w-3.5 text-primary shrink-0" />
+                      {row.villageName}
+                    </span>
+                    <TrafficLightBadge value={intel.estimatedCoveragePct} />
+                  </div>
+                  <div className="text-[11px] font-medium text-primary">
+                    {intel.deliveryModality} · Priority {intel.priorityIndex}/100
+                  </div>
+                  <p className="text-[11px] text-muted-foreground line-clamp-2">{intel.recommendedIntervention}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 

@@ -230,6 +230,7 @@ const surveillanceNavItems: NavItem[] = [
   { title: "Surveillance", path: "/surveillance", icon: ShieldCheck, moduleKey: "surveillance" },
   { title: "AEFI Safety", path: "/aefi", icon: ShieldCheck, moduleKey: "surveillance" },
   { title: "WHO DQA (Data Quality)", path: "/dqa", icon: ClipboardCheck, moduleKey: "supervision" },
+  { title: "WHO LQAS & RCM Suite", path: "/lqas", icon: Target, moduleKey: "campaignReadiness" },
   { title: "GIS Spatial Intelligence", path: "/gis-intelligence", icon: Map, moduleKey: "map" },
   { title: "Supervision Tools", path: "/supervision-tools", icon: ClipboardCheck, moduleKey: "supervisionTools" },
   { title: "Supportive Supervision", path: "/supervision", icon: ClipboardList, moduleKey: "supervision" },
@@ -239,6 +240,7 @@ const surveillanceNavItems: NavItem[] = [
 // 8. Analytics & Reports
 const analyticsNavItems: NavItem[] = [
   { title: "Reports Hub", path: "/reports", icon: BarChart3, moduleKey: "reports" },
+  { title: "Rollout Plan Calculator", path: "/rollout-calculator", icon: Calculator, moduleKey: "reports" },
   { title: "Indicator Manual", path: "/indicators/manual", icon: BookOpen, moduleKey: "indicators" },
   { title: "Temporal History", path: "/temporal-history", icon: Database, moduleKey: "history" },
   { title: "Standards Alignment", path: "/standards-alignment", icon: ShieldCheck, moduleKey: "standards" },

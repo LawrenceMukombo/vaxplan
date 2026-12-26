@@ -41,8 +41,14 @@ import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { getTenantMapDefaults, getTenantMaxBounds } from "@/lib/tenantGeo";
 import {
-  AlertTriangle, Syringe, MapPin, Layers, ArrowLeft, ArrowRight, RefreshCw,
+  AlertTriangle, Syringe, MapPin, Layers, ArrowLeft, ArrowRight, RefreshCw, Sparkles, Target,
 } from "lucide-react";
+import { TrafficLightBadge } from "@/components/TrafficLightBadge";
+import {
+  assessCommunityVulnerability,
+  HTR_TAXONOMY_LABELS,
+  type HtrPopulationCategory,
+} from "@/lib/zeroDoseIntelligence";
 
 interface VillageRow {
   villageId: number | null;
@@ -114,6 +120,7 @@ export default function ZeroDoseVillages() {
   const [districtId, setDistrictId] = useState<number | null>(null);
   const [facilityId, setFacilityId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
+  const [htrCategory, setHtrCategory] = useState<HtrPopulationCategory>("all");
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [basemap, setBasemap] = usePersistedBasemap("positron");
 
@@ -165,12 +172,48 @@ export default function ZeroDoseVillages() {
           r.villageName.toLowerCase().includes(q) ||
           r.facilityName.toLowerCase().includes(q),
       )
+      .filter((r) => {
+        if (htrCategory === "all") return true;
+        const intel = assessCommunityVulnerability({
+          villageName: r.villageName,
+          missedCount: mode === "zero" ? r.zeroDose : r.underImmunized,
+          denominator: r.denominator,
+          isHardToReach: r.isHardToReach,
+        });
+        return intel.inferredCategory === htrCategory;
+      })
       .sort((a, b) =>
         mode === "zero"
           ? b.zeroDose - a.zeroDose
           : b.underImmunized - a.underImmunized,
       );
-  }, [rows, mode, districtId, facilityId, search]);
+  }, [rows, mode, districtId, facilityId, search, htrCategory]);
+
+  const intelligenceSummary = useMemo(() => {
+    let critical = 0;
+    let high = 0;
+    let avgPriority = 0;
+    const assessed = filtered.map((r) => {
+      const a = assessCommunityVulnerability({
+        villageName: r.villageName,
+        missedCount: mode === "zero" ? r.zeroDose : r.underImmunized,
+        denominator: r.denominator,
+        isHardToReach: r.isHardToReach,
+      });
+      if (a.tier === "critical") critical++;
+      else if (a.tier === "high") high++;
+      avgPriority += a.priorityIndex;
+      return { row: r, intel: a };
+    });
+    return {
+      critical,
+      high,
+      avgPriority: filtered.length ? Math.round(avgPriority / filtered.length) : 0,
+      topRecommendations: assessed
+        .sort((a, b) => b.intel.priorityIndex - a.intel.priorityIndex)
+        .slice(0, 3),
+    };
+  }, [filtered, mode]);
 
   const mapped = filtered.filter((v) => v.latitude != null && v.longitude != null);
 
@@ -250,7 +293,7 @@ export default function ZeroDoseVillages() {
   });
 
   return (
-    <div className="p-6 space-y-6 max-w-7xl">
+    <div className="p-6 space-y-6 w-full">
       <div className="flex items-start justify-between gap-4 flex-wrap">
         <div>
           <Link
@@ -298,7 +341,7 @@ export default function ZeroDoseVillages() {
             strictCascade
             testIdPrefix="zd-geo"
           />
-          <div className="grid sm:grid-cols-3 gap-3">
+          <div className="grid sm:grid-cols-4 gap-3">
             <div className="space-y-1">
               <Label className="text-xs uppercase text-muted-foreground">Indicator</Label>
               <Select
@@ -316,6 +359,17 @@ export default function ZeroDoseVillages() {
               </Select>
             </div>
             <div className="space-y-1">
+              <Label className="text-xs uppercase text-muted-foreground">WHO HTR Taxonomy (§3.5.4)</Label>
+              <Select value={htrCategory} onValueChange={(v) => setHtrCategory(v as HtrPopulationCategory)}>
+                <SelectTrigger data-testid="select-htr-taxonomy"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(HTR_TAXONOMY_LABELS) as HtrPopulationCategory[]).map((k) => (
+                    <SelectItem key={k} value={k}>{HTR_TAXONOMY_LABELS[k]}</SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="space-y-1">
               <Label className="text-xs uppercase text-muted-foreground">Search</Label>
               <Input
                 placeholder="Village or facility…"
@@ -325,17 +379,50 @@ export default function ZeroDoseVillages() {
               />
             </div>
             <div className="space-y-1 flex flex-col justify-end">
-              <Label className="text-xs uppercase text-muted-foreground">Total in scope</Label>
-              <div className="flex items-baseline gap-2">
+              <Label className="text-xs uppercase text-muted-foreground">Total in scope · Attainment</Label>
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className={`text-2xl font-bold ${accentText}`} data-testid="text-total">
                   {totalDisplay.toLocaleString()}
                 </span>
-                <span className="text-xs text-muted-foreground">
-                  of {denominatorDisplay.toLocaleString()} · {pctDisplay}%
-                </span>
+                <TrafficLightBadge value={Math.max(0, Number((100 - pctDisplay).toFixed(1)))} />
               </div>
             </div>
           </div>
+
+          {/* Zero-Dose Intelligence Summary & Micro-Intervention Strip */}
+          {filtered.length > 0 && (
+            <div className="pt-3 border-t grid grid-cols-1 lg:grid-cols-3 gap-3">
+              <div className="rounded-lg border bg-muted/30 p-3 flex items-center justify-between">
+                <div>
+                  <div className="text-xs font-semibold flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-primary" />
+                    Composite Vulnerability Intelligence
+                  </div>
+                  <div className="text-xs text-muted-foreground mt-0.5">
+                    {intelligenceSummary.critical} critical · {intelligenceSummary.high} high-priority communities (avg index {intelligenceSummary.avgPriority}/100)
+                  </div>
+                </div>
+                <Link href="/lqas">
+                  <Button size="sm" variant="outline" className="h-7 text-xs gap-1">
+                    <Target className="h-3.5 w-3.5" />
+                    LQAS / RCM
+                  </Button>
+                </Link>
+              </div>
+              {intelligenceSummary.topRecommendations.slice(0, 2).map(({ row, intel }) => (
+                <div key={row.villageName} className="rounded-lg border p-3 text-xs space-y-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-semibold truncate">{row.villageName}</span>
+                    <Badge variant={intel.tier === "critical" ? "destructive" : "secondary"} className="text-[10px]">
+                      Priority {intel.priorityIndex}/100
+                    </Badge>
+                  </div>
+                  <div className="text-[11px] font-medium text-primary">{intel.deliveryModality}</div>
+                  <p className="text-[11px] text-muted-foreground line-clamp-2">{intel.recommendedIntervention}</p>
+                </div>
+              ))}
+            </div>
+          )}
         </CardContent>
       </Card>
 

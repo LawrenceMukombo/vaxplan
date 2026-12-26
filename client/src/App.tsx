@@ -110,6 +110,8 @@ const VgieAlerts = lazy(() => import("@/pages/vgie/Alerts"));
 const StandardsAlignment = lazy(() => import("@/pages/StandardsAlignment"));
 const GlobalStandardsHub = lazy(() => import("@/pages/GlobalStandardsHub"));
 const DqaWorkspace = lazy(() => import("@/pages/DqaWorkspace"));
+const LqasWorkspace = lazy(() => import("@/pages/LqasWorkspace"));
+const RolloutCalculator = lazy(() => import("@/pages/RolloutCalculator"));
 const GisIntelligence = lazy(() => import("@/pages/GisIntelligence"));
 const DropoutRates = lazy(() => import("@/pages/DropoutRates"));
 const ZeroDoseVillages = lazy(() => import("@/pages/ZeroDoseVillages"));
@@ -287,6 +289,29 @@ function HelpGate() {
     <PublicPageShell>
       <Suspense fallback={<RouteFallback />}>
         <Help />
+      </Suspense>
+    </PublicPageShell>
+  );
+}
+function RolloutCalculatorGate() {
+  const { user, isLoading } = useAuth();
+  if (isLoading) {
+    return (
+      <div className="flex h-screen w-full items-center justify-center">
+        <div className="space-y-4 text-center">
+          <Skeleton className="h-12 w-12 rounded-full mx-auto" />
+          <Skeleton className="h-4 w-32 mx-auto" />
+        </div>
+      </div>
+    );
+  }
+  if (user) {
+    return <AuthenticatedLayout />;
+  }
+  return (
+    <PublicPageShell>
+      <Suspense fallback={<RouteFallback />}>
+        <RolloutCalculator />
       </Suspense>
     </PublicPageShell>
   );
@@ -485,7 +510,9 @@ function AuthenticatedRouter({ user }: { user: User }) {
       <Route path="/aefi">{() => <GlobalStandardsHub defaultTab="aefi" />}</Route>
       <Route path="/cold-chain/temperatures">{() => <GlobalStandardsHub defaultTab="cold-chain" />}</Route>
       <Route path="/dqa" component={DqaWorkspace} />
-      <Route path="/sia/lqas">{() => <GisIntelligence defaultTab="lqas" />}</Route>
+      <Route path="/lqas" component={LqasWorkspace} />
+      <Route path="/sia/lqas" component={LqasWorkspace} />
+      <Route path="/rollout-calculator" component={RolloutCalculator} />
       <Route path="/gis-intelligence">{() => <GisIntelligence defaultTab="voronoi" />}</Route>
       <Route path="/national-plan" component={AnnualNationalPlan} />
       <Route path="/data-sources" component={DataSources} />
@@ -768,6 +795,7 @@ function App() {
               </Route>
               <Route path="/data-sources" component={DataSourcesGate} />
               <Route path="/help" component={HelpGate} />
+              <Route path="/rollout-calculator" component={RolloutCalculatorGate} />
               <Route path="/verify" component={PublicVaxCard} />
               <Route path="/verify/:id" component={PublicVaxCard} />
               <Route path="/vaxcard" component={PublicVaxCard} />

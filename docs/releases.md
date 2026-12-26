@@ -4,6 +4,17 @@ This document tracks technical releases, architectural updates, database migrati
 
 ---
 
+## Release v2.3.0 (2026-12-26) — Public Rollout Calculator, Full DQA & LQAS Suites, Zero-Dose Intelligence & Campaign Crash Hotfix
+
+### Highlights
+- **Hotfix:** Restored missing `ShieldCheck` import in `CampaignRealTimeDashboard.tsx`, resolving the production ErrorBoundary crash on `/microplans/campaigns` and `/campaigns/realtime-dashboard`.
+- **Public Rollout Plan & Budget Calculator (`/rollout-calculator`):** No-login-required National, Provincial, and District rollout planner and budget calculator with editable CAPEX/OPEX/Training items, WHO MLM Module 13 rollout milestones, and downloadable formula-driven Excel (`.xlsx`), CSV, and Print/PDF outputs.
+- **Full-Fledged WHO DQA / RDQA / CB-DQR Suite (`/dqa`):** Single-Site & Multi-Site/Multi-Level data verification, commodity cross-checks, system assessment radar chart & heat map, WHO Module 2 Desk Review statistical outlier detection, PPS cluster sampling calculator, action plan tracker, and multi-sheet Excel export.
+- **Full-Fledged WHO LQAS & RCM Intelligence Suite (`/lqas`):** Single-Lot & Multi-Lot evaluation across WHO SIA 60-child, Classic `LQAS SOP 2022` (`n=12–30` decision-rule table), 20-HH RCM, and Custom protocols with population-weighted 95% CIs, QC checks, prioritized mop-up queue, and Excel export.
+- **Zero-Dose & Missed Communities Intelligence:** Composite vulnerability scoring (0–100), WHO MLM §3.5.4 hard-to-reach taxonomy filtering, automated micro-intervention recommendations, and universal traffic-light badges.
+
+---
+
 ## Release v2.2.0 (2026-12-26) — Full WHO DQA, Traffic-Light Comparisons & Settings Branding/CARTO UI
 
 ### Highlights

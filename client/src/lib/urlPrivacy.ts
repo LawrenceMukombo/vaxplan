@@ -9,6 +9,7 @@ const PUBLIC_PATHS = new Set([
   "/partners",
   "/demo",
   "/partnership-concept",
+  "/rollout-calculator",
   "/verify",
   "/vaxcard",
 ]);

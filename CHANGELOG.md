@@ -5,6 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.3.0] - 2026-12-26
+
+### Fixed
+- **Live Production Crash on `/microplans/campaigns` and `/campaigns/realtime-dashboard`:** Added missing `ShieldCheck` import from `lucide-react` in `CampaignRealTimeDashboard.tsx` that caused `ReferenceError: ShieldCheck is not defined` on both routes.
+
+### Added
+- **Public (No-Login) National, Provincial & District Rollout Plan & Budget Calculator (`/rollout-calculator`, `shared/rolloutCalculator.ts`, `RolloutCalculator.tsx`):**
+  - Open public route (linked from Login footer & authenticated sidebar) supporting District, Provincial, and National rollout presets, FX conversion, editable CAPEX/OPEX/Training line items, WHO MLM Module 13 phased rollout timeline, and downloadable formula-driven multi-sheet Excel (`.xlsx`), CSV, and Print/PDF exports.
+- **Full-Fledged Single & Multi-Site WHO DQA / RDQA / CB-DQR Suite (`/dqa`, `shared/dqaEngine.ts`, `DqaWorkspace.tsx`):**
+  - Single-Site and Multi-Site/Multi-Level (CHW → Facility → District → Province → National) verification matrix, configurable VF tolerance bands & rubrics (`MEASURE 1–3`, `WHO CB-DQR 0–2`, `WHO DQS 0–100%`), Commodity Stock Cross-Check `d/(a+b-c)`, 3-Month Consistency, 6/8-Domain System Assessment with Radar Chart & Traffic-Light Heat Map, WHO Module 2 Discrete Desk Review (`±2SD/±3SD` & Modified Z-score outliers, Penta1:Penta3 consistency, DHS/MICS comparison), Two-Stage PPS Cluster Sampling calculator, Improvement Action Plan, and multi-sheet `.xlsx` export.
+- **Full-Fledged Single & Multi-Lot WHO LQAS & RCM Intelligence Suite (`/lqas`, `shared/lqasEngine.ts`, `LqasWorkspace.tsx`):**
+  - Single-Lot and Multi-Lot/Multi-District batch evaluation across WHO SIA 60-child (`6×10`), Classic LQAS (`LQAS SOP 2022` `n=12–30` complete decision-rule table with Alpha/Beta risk bands), WHO MLM 20-HH Intra-Campaign RCM, and Custom protocols; population-weighted coverage with 95% CI, automated QC flags, prioritized Mop-Up Queue, and `.xlsx` export.
+- **Zero-Dose & Missed Communities Intelligence Upgrade (`client/src/lib/zeroDoseIntelligence.ts`, `ZeroDoseVillages.tsx`, `MissedCommunities.tsx`):**
+  - Composite Vulnerability & Priority Index (0–100), WHO MLM Module 13 (§3.5.4) Hard-to-Reach population taxonomy filter, automated micro-intervention recommender, universal traffic-light attainment badges, and direct links to LQAS/RCM targeting.
+
 ## [2.2.0] - 2026-12-26
 
 ### Added
