@@ -32,6 +32,8 @@ gisPolygonsRouter.get("/", async (req: any, res) => {
     }
     
     const results = await query;
+    res.setHeader("Cache-Control", "private, max-age=60, stale-while-revalidate=120");
+    res.setHeader("Vary", "Cookie, x-tenant-id");
     res.json(results);
   } catch (err: any) {
     res.status(500).json({ message: "Failed to fetch polygons" });

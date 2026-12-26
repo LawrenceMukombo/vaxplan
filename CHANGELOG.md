@@ -5,6 +5,33 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.0.0] - 2026-12-26
+
+### Added
+- **GIS Spatial Intelligence & Performance Suite (`/gis-intelligence`, `migrations/0027_gis_intelligence_and_sia_persistence.sql`):**
+  - Native PostGIS `geom geometry(Point, 4326)` columns, automatic lat/lng sync triggers, `GiST` spatial indexes, and geolocation accuracy metadata (`coord_accuracy_m`, `coord_source`) on `facilities` and `villages`.
+  - **1-Click Voronoi Auto-Catchments** (`POST /api/gis/catchments/auto-delineate`) using `ST_VoronoiPolygons` clipped to district boundaries with topology-preserving simplification (`ST_SimplifyPreserveTopology`) and population/village rollups.
+  - **Automatic Polygon Collision Detection & Non-Destructive Repair** (`POST /api/gis/polygons/auto-resolve-collisions`) using `ST_MakeValid` + `ST_Difference` with dry-run scan and 1-click auto-fix while preserving polygon IDs and `created_at`.
+  - **Zero-Dose Weighted Optimal Outreach Site Placement** (`POST /api/gis/outreach/optimize`) computing ranked GPS coordinates for new outreach posts.
+  - **Offline-Capable Seasonal Travel-Time & Cut-Off Model** (`shared/seasonalAccessibility.ts`, `POST /api/gis/accessibility/seasonal`) supporting walking, bicycle, motorbike, and 4x4 modes across terrain/flood barriers.
+  - **PostGIS MVT Vector Tiles** (`GET /api/gis/tiles/:layer/:z/:x/:y.mvt`) for 60 FPS rendering of large village/facility layers.
+  - **District Offline Map Tile Pre-Downloader** (`client/src/lib/offlineTileDownloader.ts`) caching zoom 9–13 tiles directly into `vaxplan-tiles-v1`.
+- **WHO Global Public Health Standards (`/global-standards`, `/aefi`, `/cold-chain/temperatures`, `/dqa`, `migrations/0026_global_standards_aefi_evm_dqa.sql`):**
+  - **AEFI Pharmacovigilance:** WHO AEFI reporting, seriousness criteria, National Committee causality workflow, and VigiFlow JSON export.
+  - **WHO EVM E2 Cold Chain Temperature & RTM IoT:** Manual and IoT sensor logging with automatic heat (`>8.0°C`) and freeze (`<2.0°C`) excursion alarms, plus HTTP `422` blocking of VVM Stage 3–4 or expired batches on stock issue/transfer.
+  - **WHO DQA Verification Factor:** Recounted vs. reported dose audits with automatic Verification Factor (`VF`) and Accuracy Ratio calculation.
+  - **SIA Readiness & WHO LQAS/RCA Persistence:** PostgreSQL-backed campaign readiness assessments and WHO LQAS lot pass/intermediate/fail + mop-up scoring.
+- **Digital Health Interoperability:** Implemented **DHIS2 Tracker** (`POST /api/tracker`) in `Dhis2Adapter.pushPatient()` and added HL7 FHIR R4 `buildFhirAdverseEvent()` and `buildFhirMeasureReport()` builders.
+- **Global i18n, RTL & Accessibility:** Added 6-language i18n (`en`, `fr`, `pt`, `es`, `sw`, `ar` with automatic RTL), `LanguageSwitcher`, `AppErrorBoundary`, WCAG 2.1 AA fixes (pinch-to-zoom enabled, skip link, keyboard-accessible cards, valid dialog DOM, touch-target improvements).
+- **Observability, HA & Containerization:** Structured JSON logging with recursive PII/PHI redaction, `X-Request-Id` correlation IDs, `/healthz`, `/readyz`, Prometheus `/metrics`, graceful `SIGTERM`/`SIGINT` shutdown, Redis Pub/Sub WebSocket fan-out, tuned `pg.Pool`, and multi-stage non-root `Dockerfile`.
+
+### Security & Fixes
+- Locked down `/api/public/vaxcard-search` (authenticated + tenant-scoped), removed wildcard `ilike` fallback and sensitive PHI/`tenant.settings` from `/api/public/vaxcard/:id`, and added rate limiting + DOB verification on reminder subscriptions.
+- Closed cross-tenant `national_admin` login bypass in `passwordAuth.ts` and enforced home-tenant defense-in-depth in `tenantResolver.ts`, `remoteSensingService.ts`, and WebSocket `realtime.ts`.
+- Enforced `getGeoScope` + NRC redaction on `/api/sync/pull`, RBAC + mass-assignment protection across `surveillance.ts`, `gisPolygons.ts`, `stock.ts`, and `entity-history`, and authenticated visibility checks + disk streaming + magic-byte validation on `/uploads/research/*`.
+- Replaced stubbed `Math.random()` stock forecasting with live `stock_transactions` balance queries; fixed fake sync in `ChwFieldWorkspace.tsx`; unified `sw.js` ↔ `offlineDb.ts` outbox lease & `{ mutations }` protocol; removed hardcoded CARTO API key fallback from client source.
+- Optimized GIS queries with bounding-box pre-filters, private cache headers, and offline village hydration caps to prevent UI freezes.
+
 ## [1.9.4] - 2026-09-14
 
 ### Added

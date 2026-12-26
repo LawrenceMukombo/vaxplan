@@ -50,8 +50,27 @@ export default function GisIntelligence() {
 
   const [selectedDistrictId, setSelectedDistrictId] = useState<string>("");
 
-  // ─── Tab 1: Auto-Catchments (PostGIS Voronoi) ──────────────────────────────
+  // ─── Tab 1: Auto-Catchments (PostGIS Voronoi) & Collision Auto-Repair ──────
   const [voronoiResult, setVoronoiResult] = useState<any>(null);
+  const [collisionResult, setCollisionResult] = useState<any>(null);
+
+  const collisionMutation = useMutation({
+    mutationFn: async (dryRun: boolean) =>
+      (await apiRequest("POST", "/api/gis/polygons/auto-resolve-collisions", { dryRun })) as any,
+    onSuccess: (res: any, dryRun: boolean) => {
+      const data = res?.data ?? res;
+      setCollisionResult(data);
+      toast({
+        title: dryRun ? "Polygon Collision Scan Complete" : "Polygon Collisions Auto-Repaired",
+        description: dryRun
+          ? `Found ${data.collisionsFound} overlapping polygon pair(s) totaling ${data.totalOverlapAreaKm2} km².`
+          : `Automatically repaired ${data.polygonsRepaired} overlapping polygon(s) using PostGIS ST_Difference.`,
+      });
+    },
+    onError: (err: any) => {
+      toast({ title: "Collision Check Failed", description: err.message, variant: "destructive" });
+    },
+  });
   const voronoiMutation = useMutation({
     mutationFn: async () =>
       (await apiRequest("POST", "/api/gis/catchments/auto-delineate", {
@@ -261,6 +280,38 @@ export default function GisIntelligence() {
                 <Button variant="outline" onClick={handleDownloadVoronoiGeoJson} className="gap-1.5">
                   <Download className="h-4 w-4" /> Export GeoJSON ({voronoiResult.features?.length ?? 0} polygons)
                 </Button>
+              )}
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-base">Automatic Polygon Collision Detection &amp; Repair</CardTitle>
+              <CardDescription>
+                Scans tenant catchment polygons for overlaps and self-intersections, and automatically trims collisions non-destructively via PostGIS ST_MakeValid + ST_Difference.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <Button variant="outline" disabled={collisionMutation.isPending} onClick={() => collisionMutation.mutate(true)}>
+                  Scan for Polygon Collisions
+                </Button>
+                <Button disabled={collisionMutation.isPending} onClick={() => collisionMutation.mutate(false)}>
+                  Auto-Fix All Collisions
+                </Button>
+              </div>
+              {collisionResult && (
+                <div className="rounded-lg border p-3 text-sm bg-muted/30 flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    Mode: <strong>{collisionResult.dryRun ? "Preview Scan" : "Auto-Repaired"}</strong> · Collisions:{" "}
+                    <strong>{collisionResult.collisionsFound}</strong> · Repaired:{" "}
+                    <strong>{collisionResult.polygonsRepaired}</strong> · Overlap Area:{" "}
+                    <strong>{collisionResult.totalOverlapAreaKm2} km²</strong>
+                  </span>
+                  <Badge variant={collisionResult.collisionsFound === 0 || !collisionResult.dryRun ? "outline" : "destructive"}>
+                    {collisionResult.collisionsFound === 0 ? "Clean Topology" : collisionResult.dryRun ? "Overlaps Detected" : "Resolved"}
+                  </Badge>
+                </div>
               )}
             </CardContent>
           </Card>

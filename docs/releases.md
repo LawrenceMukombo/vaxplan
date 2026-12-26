@@ -4,6 +4,30 @@ This document tracks technical releases, architectural updates, database migrati
 
 ---
 
+## Release v2.0.0 (2026-12-26) — Global Standards & GIS Spatial Intelligence
+
+### Highlights
+
+- **GIS Spatial Intelligence & Anti-Freeze Performance:**
+  - Added native PostGIS `geom geometry(Point, 4326)` columns, automatic sync triggers, `GiST` spatial indexes, and geolocation accuracy metadata (`coord_accuracy_m`, `coord_source`) via `migrations/0027_gis_intelligence_and_sia_persistence.sql`.
+  - Added **1-Click Voronoi Auto-Catchments** (`POST /api/gis/catchments/auto-delineate`), **Automatic Polygon Collision Detection & Non-Destructive Auto-Repair** (`POST /api/gis/polygons/auto-resolve-collisions`), **Zero-Dose Weighted Optimal Outreach Placement** (`POST /api/gis/outreach/optimize`), **Offline Seasonal Travel-Time & Cut-Off Modeling** (`POST /api/gis/accessibility/seasonal`), **PostGIS MVT Vector Tiles** (`GET /api/gis/tiles/:layer/:z/:x/:y.mvt`), and a **District Offline Map Tile Pre-Downloader** in the new `/gis-intelligence` workspace.
+  - Optimized GIS responsiveness with bounding-box pre-filters, `ST_SimplifyPreserveTopology`, private cache headers, `useDeferredValue`, and offline village hydration caps.
+- **WHO Global Public Health Standards (`/global-standards`):**
+  - Added **AEFI Pharmacovigilance** (reporting, seriousness, National Committee causality, VigiFlow JSON export), **WHO EVM E2 Cold Chain Temperature & RTM IoT Excursion Logging** (`2–8°C` alerts + VVM 3–4 / expired-batch blocking on stock issue/transfer), **WHO DQA Verification Factor**, live `stock_transactions` forecasting, and **PostgreSQL-backed SIA Readiness & WHO LQAS/RCA** (`migrations/0026_global_standards_aefi_evm_dqa.sql` & `0027`).
+  - Implemented **DHIS2 Tracker** (`POST /api/tracker`) and HL7 FHIR R4 `AdverseEvent` / `MeasureReport` builders.
+- **Enterprise Security, Offline Sync, i18n & HA:**
+  - Closed multi-tenant & public PHI gaps (`vaxcard*`, `passwordAuth`, `tenantResolver`, `remoteSensingService`, WebSocket `realtime`, `/api/sync/*`, `/uploads/research/*`, `surveillance`, `gisPolygons`, `stock`, `entity-history`).
+  - Fixed CHW field sync and unified Service Worker ↔ IndexedDB outbox lease & `{ mutations }` protocol.
+  - Added 6-language i18n (`en`, `fr`, `pt`, `es`, `sw`, `ar` with RTL), WCAG 2.1 AA fixes, structured JSON logging with PII redaction, `/healthz`, `/readyz`, `/metrics`, graceful shutdown, Redis Pub/Sub WebSocket scaling, and production `Dockerfile`.
+
+### Upgrade notes (v1.9.4 → v2.0.0)
+
+1. Apply strictly additive migrations `migrations/0026_global_standards_aefi_evm_dqa.sql` and `migrations/0027_gis_intelligence_and_sia_persistence.sql` (no destructive changes).
+2. If using authenticated CARTO basemaps, set `VITE_CARTO_API_KEY=<your-key>` in `.env` prior to `npm run build` (never commit keys to source).
+3. Run `npm run build`, restart PM2, and verify `GET /healthz` and `GET /readyz`.
+
+---
+
 ## Release v1.9.4 (2026-09-14)
 
 ### Highlights

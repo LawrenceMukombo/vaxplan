@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useMemo, useDeferredValue } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { MapView } from "@/components/MapView";
 import type { Facility, Village } from "@shared/schema";
@@ -86,9 +86,11 @@ export default function MapPage() {
     queryFn: async () => {
       if (!navigator.onLine) {
         const _tid = loadActiveTenant()?.id;
-        return (_tid
-          ? offlineDb.villages.where("tenantId").equals(_tid).toArray()
-          : offlineDb.villages.toArray()) as any;
+        // Cap initial offline village hydration to 2,500 records so low-end devices never freeze
+        const collection = _tid
+          ? offlineDb.villages.where("tenantId").equals(_tid).limit(2500)
+          : offlineDb.villages.limit(2500);
+        return (await collection.toArray()) as any;
       }
       // When online, MapView automatically fetches viewport-bounded communities
       // via /api/map/features on demand. Skipping the full 74,000+ national download
@@ -99,6 +101,8 @@ export default function MapPage() {
     staleTime: 5 * 60 * 1000,
     gcTime: 30 * 60 * 1000,
   });
+
+  const deferredVillages = useDeferredValue(villages);
 
   const activeTenant = useMemo(
     () => tenants?.find((t) => t.id === activeTenantInfo?.id),
@@ -115,10 +119,10 @@ export default function MapPage() {
   );
 
   const scopedVillages = useMemo(
-    () => (villages ?? []).filter(
+    () => (deferredVillages ?? []).filter(
       (village) => !village.tenantId || village.tenantId === activeTenantInfo?.id
     ),
-    [villages, activeTenantInfo?.id]
+    [deferredVillages, activeTenantInfo?.id]
   );
 
   const { center, zoom } = useMemo(() => {

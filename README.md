@@ -4,19 +4,17 @@
 
 VaxPlan is a multi-tenant, offline-capable immunization planning and field-operations platform. It combines routine and campaign microplanning, GIS catchment intelligence, session execution, client vaccination records, vaccine and cold-chain logistics, supportive supervision, surveillance, risk assessment, reporting, and governance in one application.
 
-The application currently reports version **1.9.4** in `package.json`. The source code, not screenshots or historical stakeholder material, is the authority for current behavior.
+The application currently reports version **2.0.0** in `package.json`. The source code, not screenshots or historical stakeholder material, is the authority for current behavior.
 
 ## Current capabilities
 
-- Routine and supplementary immunization activity microplans, printable plans, approvals, version history, readiness checks, action registers, and evidence records.
-- Campaign summary sheets, readiness assessments, target quotas, and a real-time campaign dashboard.
-- Facilities, outreach posts, settlements, administrative boundaries, custom layers, catchment polygons, population denominators, hard-to-reach scoring, missed-community and zero-dose views.
-- Session planning, multi-day field plans, execution history, client logbook, defaulters, dropout indicators, stock ledger, vaccine calculator, budget and mobilization workspaces.
-- Supportive supervision visits, versioned checklist templates, scorecards, PCE, house-to-house tools, and corrective actions.
-- Vaccine-preventable disease surveillance, laboratory samples, configurable risk methodologies, district data entry, choropleth results, and action links.
-- Tenant administration, country onboarding, dynamic roles and permissions, geographic data scopes, catalogue management, audit/history views, notifications, and HIS integration surfaces.
-- Offline authentication and a Dexie/IndexedDB replica with queued writes, automatic and manual synchronization, retry recovery, and conflict review.
-- Web/PWA, Android/Capacitor, and Windows/Electron packaging.
+- **GIS Spatial Intelligence & High-Performance Mapping:** PostGIS native `geometry` + `GiST` spatial indexes, 1-click Voronoi auto-catchments (`ST_VoronoiPolygons`), automatic PostGIS polygon collision detection & non-destructive repair (`ST_MakeValid` + `ST_Difference`), zero-dose weighted optimal outreach site placement, offline-capable multi-modal seasonal travel-time & rainy cut-off modeling, PostGIS `ST_AsMVT` vector tiles, district offline map tile pre-downloader, and environment-configured CARTO / OpenStreetMap basemaps.
+- **WHO Global Public Health Standards (`/global-standards`, `/aefi`, `/cold-chain/temperatures`, `/dqa`):** AEFI pharmacovigilance reporting, National Committee causality workflow, and VigiFlow JSON export; WHO EVM E2 cold-chain temperature & RTM IoT excursion logging (`2–8°C` heat/freeze alarms) plus VVM Stage 3–4 and expired-batch issue/transfer blocking; live PostgreSQL stock-balance forecasting; WHO DQA Verification Factor & Accuracy Ratio audits; and persisted SIA readiness + WHO LQAS/RCA lot pass/fail scoring.
+- **Digital Health Interoperability:** Outbound HL7 FHIR R4 transaction bundles (`Patient`, `Immunization`, `Encounter`, `Location`, `Practitioner`) plus `AdverseEvent` and `MeasureReport` builders, and DHIS2 Aggregate + DHIS2 Tracker (`/api/tracker`) synchronization.
+- **Routine & Campaign Microplanning:** Routine and SIA microplans, printable plans, approvals, version history, readiness checks, action registers, evidence records, campaign summary sheets, target quotas, and real-time campaign dashboard.
+- **Field & Clinical Operations:** Session planning, multi-day field plans, execution history, client logbook, defaulters, dropout indicators, stock ledger, vaccine calculator, budget and mobilization workspaces, supportive supervision scorecards, PCE, house-to-house tools, VPD surveillance with UCE alerts, and WHO Measles Risk Assessment.
+- **Enterprise Security, Multi-Tenancy, i18n & Observability:** Fail-closed tenant isolation, RBAC & geographic scoping across REST, offline sync, and WebSockets (with optional Redis Pub/Sub fan-out), structured JSON logging with PII/PHI redaction, `X-Request-Id` correlation IDs, `/healthz`, `/readyz`, and Prometheus `/metrics` probes, graceful shutdown, 6-language i18n (`en`, `fr`, `pt`, `es`, `sw`, `ar` with automatic RTL), and WCAG 2.1 AA accessibility enhancements.
+- **Offline-First & Multi-Platform Packaging:** PBKDF2 offline auth, Dexie/IndexedDB 23-table replica, unified Service Worker + page outbox lease & conflict resolution, Web/PWA, Android/Capacitor, Windows/Electron, and production multi-stage `Dockerfile`.
 
 ## Technology
 

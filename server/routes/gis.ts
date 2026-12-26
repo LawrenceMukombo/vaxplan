@@ -9,6 +9,7 @@ import {
   computeDistrictOutreachOptimization,
   evaluateDistrictSeasonalAccessibility,
   generateMvtTile,
+  detectAndResolvePolygonCollisions,
 } from "../services/gisIntelligenceService";
 
 export const gisRouter = Router();
@@ -31,8 +32,9 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
 
     const tenantId = req.tenantId;
     const radiusMeters = radiusKm * 1000;
+    const degDelta = (radiusKm / 111.0) + 0.02;
 
-    // 1. Nearby Facilities
+    // 1. Nearby Facilities (fast bbox pre-filter avoids full-table geography scans)
     const facQuery = `
       SELECT
         id, name, facility_type AS "facilityType", operational_status AS status, latitude, longitude,
@@ -43,6 +45,8 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
       FROM facilities
       WHERE tenant_id = $3
         AND latitude IS NOT NULL AND longitude IS NOT NULL
+        AND latitude::float BETWEEN ($2 - ${degDelta}) AND ($2 + ${degDelta})
+        AND longitude::float BETWEEN ($1 - ${degDelta}) AND ($1 + ${degDelta})
         AND ST_DWithin(
           ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
           ST_SetSRID(ST_MakePoint(longitude::float, latitude::float), 4326)::geography,
@@ -214,6 +218,22 @@ gisRouter.get("/tiles/:layer/:z/:x/:y.mvt", isAuthenticated, requireTenant, asyn
     res.status(mvt.length > 0 ? 200 : 204).send(mvt);
   } catch (err: any) {
     res.status(500).json({ message: safeErrorMessage(err, "Failed to generate vector tile") });
+  }
+});
+
+// POST /api/gis/polygons/auto-resolve-collisions — Detect & automatically repair overlapping polygons
+gisRouter.post("/polygons/auto-resolve-collisions", isAuthenticated, requireTenant, async (req: any, res) => {
+  try {
+    const schema = z.object({
+      dryRun: z.boolean().default(true),
+      ownerType: z.string().max(60).optional(),
+    });
+    const { dryRun, ownerType } = schema.parse(req.body || {});
+    const result = await detectAndResolvePolygonCollisions(req.tenantId, { dryRun, ownerType });
+    res.json({ success: true, data: result });
+  } catch (err: any) {
+    if (err?.name === "ZodError") return res.status(400).json({ message: "Invalid collision repair parameters", errors: err.errors });
+    res.status(500).json({ message: safeErrorMessage(err, "Failed to evaluate or resolve polygon collisions") });
   }
 });
 

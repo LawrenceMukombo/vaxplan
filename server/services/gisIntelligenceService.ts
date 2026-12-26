@@ -210,7 +210,7 @@ export async function autoDelineateDistrictCatchments(tenantId: string, district
       m.facility_id,
       m.facility_name,
       m.facility_type,
-      ST_AsGeoJSON(m.catchment_geom)::jsonb AS geometry,
+      ST_AsGeoJSON(ST_SimplifyPreserveTopology(m.catchment_geom, 0.0004), 5)::jsonb AS geometry,
       ROUND((ST_Area(m.catchment_geom::geography) / 1000000.0)::numeric, 2) AS area_km2,
       (
         SELECT COUNT(*)::int
@@ -452,4 +452,140 @@ export async function generateMvtTile(
   const res = await pool.query(query, [tenantId, z, x, y]);
   const buf = res.rows[0]?.mvt;
   return Buffer.isBuffer(buf) ? buf : Buffer.alloc(0);
+}
+
+export interface PolygonCollisionPair {
+  primaryId: number;
+  secondaryId: number;
+  overlapAreaKm2: number;
+  repaired: boolean;
+}
+
+/**
+ * Automatic PostGIS Polygon Collision Detector & Non-Destructive Resolver.
+ *
+ * Scans `gis_polygons` within the tenant for overlapping polygon pairs (using
+ * ST_MakeValid + ST_Intersects + ST_Area(ST_Intersection) > 100 m²).
+ * When `dryRun` is false, automatically subtracts the overlapping intersection
+ * from the newer/lower-priority polygon (secondaryId) using ST_Difference +
+ * ST_SimplifyPreserveTopology while strictly preserving every polygon ID and
+ * created_at timestamp (no deletes, no overwrites of unrelated records).
+ */
+export async function detectAndResolvePolygonCollisions(
+  tenantId: string,
+  options: { dryRun?: boolean; ownerType?: string } = {},
+): Promise<{
+  dryRun: boolean;
+  collisionsFound: number;
+  polygonsRepaired: number;
+  totalOverlapAreaKm2: number;
+  pairs: PolygonCollisionPair[];
+}> {
+  const dryRun = options.dryRun !== false;
+  const ownerFilterSql = options.ownerType ? `AND a.owner_type = $2 AND b.owner_type = $2` : "";
+  const params = options.ownerType ? [tenantId, options.ownerType] : [tenantId];
+
+  const overlapRes = await pool.query(
+    `
+    WITH valid_polys AS (
+      SELECT
+        id,
+        owner_type,
+        created_at,
+        ST_MakeValid(
+          ST_SetSRID(
+            ST_GeomFromGeoJSON(
+              CASE
+                WHEN (geometry::jsonb ? 'geometry') THEN (geometry::jsonb -> 'geometry')::text
+                ELSE geometry::text
+              END
+            ),
+            4326
+          )
+        ) AS geom
+      FROM gis_polygons
+      WHERE tenant_id = $1
+        AND geometry IS NOT NULL
+    )
+    SELECT
+      a.id AS primary_id,
+      b.id AS secondary_id,
+      ROUND((ST_Area(ST_Intersection(a.geom, b.geom)::geography) / 1000000.0)::numeric, 4) AS overlap_km2
+    FROM valid_polys a
+    JOIN valid_polys b
+      ON a.id < b.id
+     AND a.owner_type = b.owner_type
+     AND ST_Intersects(a.geom, b.geom)
+    WHERE ST_Area(ST_Intersection(a.geom, b.geom)::geography) > 100
+      ${ownerFilterSql}
+    ORDER BY overlap_km2 DESC
+    LIMIT 200
+    `,
+    params,
+  );
+
+  const pairs: PolygonCollisionPair[] = [];
+  let totalOverlapAreaKm2 = 0;
+  let polygonsRepaired = 0;
+
+  for (const row of overlapRes.rows) {
+    const primaryId = Number(row.primary_id);
+    const secondaryId = Number(row.secondary_id);
+    const overlapKm2 = Number(row.overlap_km2) || 0;
+    totalOverlapAreaKm2 += overlapKm2;
+
+    let repaired = false;
+    if (!dryRun) {
+      const fixRes = await pool.query(
+        `
+        WITH geoms AS (
+          SELECT
+            (SELECT ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(
+              CASE WHEN (geometry::jsonb ? 'geometry') THEN (geometry::jsonb -> 'geometry')::text ELSE geometry::text END
+            ), 4326)) FROM gis_polygons WHERE id = $1 AND tenant_id = $3) AS g_primary,
+            (SELECT ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(
+              CASE WHEN (geometry::jsonb ? 'geometry') THEN (geometry::jsonb -> 'geometry')::text ELSE geometry::text END
+            ), 4326)) FROM gis_polygons WHERE id = $2 AND tenant_id = $3) AS g_secondary
+        ),
+        diffed AS (
+          SELECT ST_SimplifyPreserveTopology(
+            ST_MakeValid(ST_Difference(g_secondary, ST_Buffer(g_primary, 0))),
+            0.0001
+          ) AS cleaned_geom
+          FROM geoms
+          WHERE g_primary IS NOT NULL AND g_secondary IS NOT NULL
+        )
+        UPDATE gis_polygons
+        SET
+          geometry = ST_AsGeoJSON((SELECT cleaned_geom FROM diffed), 6)::jsonb,
+          updated_at = NOW()
+        WHERE id = $2
+          AND tenant_id = $3
+          AND (SELECT cleaned_geom FROM diffed) IS NOT NULL
+          AND NOT ST_IsEmpty((SELECT cleaned_geom FROM diffed))
+        RETURNING id
+        `,
+        [primaryId, secondaryId, tenantId],
+      );
+      if (fixRes.rows.length > 0) {
+        repaired = true;
+        polygonsRepaired += 1;
+      }
+    }
+
+    pairs.push({
+      primaryId,
+      secondaryId,
+      overlapAreaKm2: overlapKm2,
+      repaired,
+    });
+  }
+
+  return {
+    dryRun,
+    collisionsFound: pairs.length,
+    polygonsRepaired,
+    totalOverlapAreaKm2: Number(totalOverlapAreaKm2.toFixed(4)),
+    pairs,
+  };
 }
