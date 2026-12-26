@@ -4,7 +4,7 @@
 
 VaxPlan is a multi-tenant, offline-capable immunization planning and field-operations platform. It combines routine and campaign microplanning, GIS catchment intelligence, session execution, client vaccination records, vaccine and cold-chain logistics, supportive supervision, surveillance, risk assessment, reporting, and governance in one application.
 
-The application currently reports version **2.1.0** in `package.json`. The source code, not screenshots or historical stakeholder material, is the authority for current behavior.
+The application currently reports version **2.2.0** in `package.json`. The source code, not screenshots or historical stakeholder material, is the authority for current behavior.
 
 ## Current capabilities
 

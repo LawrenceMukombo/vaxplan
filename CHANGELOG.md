@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.2.0] - 2026-12-26
+
+### Added
+- **Full WHO DQA / DQS Workspace (`/dqa`, `DqaWorkspace.tsx`):**
+  - 3-source verification audit (Primary Tally/Register vs. Facility Monthly Report vs. District/DHIS2 Total), 5 WHO DQS System Quality Domains (Recording, Storage & Reporting, M&E, Denominators, System Design), live Verification Factor & Quality Index preview, Traffic-Light Comparative League Table, and CSV export.
+- **Direct Sidebar Discovery:** Added top-level sidebar links for **WHO LQAS & RCA** (`/sia/lqas`), **WHO DQA (Data Quality)** (`/dqa`), **AEFI Safety** (`/aefi`), **Cold Chain Temp Logs** (`/cold-chain/temperatures`), and **GIS Spatial Intelligence** (`/gis-intelligence`).
+- **Country Branding, National Color Pickers, Logo/Favicon & CARTO API Key UI (`CountryBrandingSettingsCard.tsx` in Settings → Appearance & Export):**
+  - Interactive 3-color national gradient picker, 1-click country presets, live top-bar preview, Country Logo & Favicon URL inputs, and masked CARTO Basemap API Key setting applied dynamically at runtime via `setRuntimeCartoApiKey()`.
+- **Universal Traffic-Light Colour Standard (`TrafficLightBadge.tsx`):**
+  - Applied WHO traffic-light colour badges (`🟢 ≥80%`, `🟠 60–79%`, `🔴 <60%`, plus `95–105%` DQA accuracy mode) across the **Campaign Readiness League Table** (all 5 domain columns + composite score), **WHO DQA League Table**, and **WHO LQAS Coverage Table**.
+
 ## [2.1.0] - 2026-12-26
 
 ### Added

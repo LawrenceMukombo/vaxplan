@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useRef } from "react";
+import { TrafficLightBadge } from "@/components/TrafficLightBadge";
 import { useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -383,8 +384,12 @@ export const READINESS_INDICATORS: ReadinessIndicatorDef[] = [
 // ─── Initial Seed Data from Excel Spreadsheet (Zambia SIA Dataset) ────────────
 const STORAGE_KEY_ASSESSMENTS = "vaxplan.campaign_readiness_assessments.v1";
 const STORAGE_KEY_ACTIONS = "vaxplan.campaign_readiness_actions.v1";
+const STORAGE_KEY_INDICATORS = "vaxplan.campaign_readiness_indicators.v1";
 
-function calculateScoresFromRaw(scores: Record<string, number>) {
+function calculateScoresFromRaw(
+  scores: Record<string, number>,
+  indicatorList: ReadinessIndicatorDef[] = READINESS_INDICATORS
+) {
   const domainTotals: Record<string, { totalScore: number; maxScore: number }> = {
     planning: { totalScore: 0, maxScore: 0 },
     logistics: { totalScore: 0, maxScore: 0 },
@@ -396,11 +401,12 @@ function calculateScoresFromRaw(scores: Record<string, number>) {
   let totalWeightedScore = 0;
   let totalMaxWeight = 0;
 
-  READINESS_INDICATORS.forEach((ind) => {
+  indicatorList.forEach((ind) => {
     const score = scores[ind.id] ?? 0;
-    domainTotals[ind.domainId].totalScore += score * ind.weight;
-    domainTotals[ind.domainId].maxScore += 10 * ind.weight;
-
+    if (domainTotals[ind.domainId]) {
+      domainTotals[ind.domainId].totalScore += score * ind.weight;
+      domainTotals[ind.domainId].maxScore += 10 * ind.weight;
+    }
     totalWeightedScore += score * ind.weight;
     totalMaxWeight += 10 * ind.weight;
   });
@@ -416,6 +422,13 @@ function calculateScoresFromRaw(scores: Record<string, number>) {
     compositeScore >= 80 ? "ready" : compositeScore >= 60 ? "watchlist" : "not_ready";
 
   return { domainScores, compositeScore, status };
+}
+
+export function formatReadinessStatus(status: "ready" | "watchlist" | "not_ready" | string): string {
+  if (status === "ready") return "Ready";
+  if (status === "watchlist") return "Watchlist";
+  if (status === "not_ready") return "Not Ready";
+  return String(status || "").replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function getInitialAssessments(): AssessmentRecord[] {
@@ -1546,6 +1559,269 @@ export default function CampaignReadiness() {
   const [newActionDeadline, setNewActionDeadline] = useState("");
   const [newActionPriority, setNewActionPriority] = useState<"high" | "medium" | "low">("high");
 
+  // Edit Action Dialog State (Allow to edit the Readiness Bottleneck Resolution Tracker)
+  const [editingAction, setEditingAction] = useState<CorrectiveActionItem | null>(null);
+  const [isEditActionDialogOpen, setIsEditActionDialogOpen] = useState(false);
+  const [editActionTarget, setEditActionTarget] = useState("");
+  const [editActionDomain, setEditActionDomain] = useState("Planning, Coordination & Financing");
+  const [editActionIssue, setEditActionIssue] = useState("");
+  const [editActionRequired, setEditActionRequired] = useState("");
+  const [editActionPerson, setEditActionPerson] = useState("");
+  const [editActionDeadline, setEditActionDeadline] = useState("");
+  const [editActionPriority, setEditActionPriority] = useState<"high" | "medium" | "low">("high");
+  const [editActionStatus, setEditActionStatus] = useState<"open" | "in_progress" | "resolved">("open");
+
+  const handleOpenEditAction = (item: CorrectiveActionItem) => {
+    setEditingAction(item);
+    setEditActionTarget(item.entityName);
+    setEditActionDomain(item.domain);
+    setEditActionIssue(item.issue);
+    setEditActionRequired(item.actionRequired);
+    setEditActionPerson(item.responsiblePerson);
+    setEditActionDeadline(item.deadline);
+    setEditActionPriority(item.priority);
+    setEditActionStatus(item.status);
+    setIsEditActionDialogOpen(true);
+  };
+
+  const handleSaveEditAction = () => {
+    if (!editingAction) return;
+    if (!editActionTarget.trim() || !editActionIssue.trim() || !editActionRequired.trim()) {
+      toast({
+        title: "Incomplete Action Details",
+        description: "Please specify target unit, bottleneck issue, and corrective action required.",
+        variant: "destructive",
+      });
+      return;
+    }
+
+    setActions((prev) =>
+      prev.map((a) =>
+        a.id === editingAction.id
+          ? {
+              ...a,
+              entityName: editActionTarget.trim(),
+              domain: editActionDomain,
+              issue: editActionIssue.trim(),
+              actionRequired: editActionRequired.trim(),
+              responsiblePerson: editActionPerson.trim() || "Unassigned",
+              deadline: editActionDeadline,
+              priority: editActionPriority,
+              status: editActionStatus,
+            }
+          : a
+      )
+    );
+
+    setIsEditActionDialogOpen(false);
+    setEditingAction(null);
+    toast({
+      title: "Corrective Action Updated",
+      description: `Resolution details saved for ${editActionTarget}.`,
+    });
+  };
+
+  // ─── Assessment Checklist Template Indicators State ────────────────────────
+  const [indicators, setIndicators] = useState<ReadinessIndicatorDef[]>(() => {
+    try {
+      const stored = localStorage.getItem(STORAGE_KEY_INDICATORS);
+      if (stored) {
+        const parsed = JSON.parse(stored);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch (e) {
+      console.warn("Could not load stored readiness indicators:", e);
+    }
+    return READINESS_INDICATORS;
+  });
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY_INDICATORS, JSON.stringify(indicators));
+    } catch (e) {
+      console.warn("Could not save indicators to storage:", e);
+    }
+  }, [indicators]);
+
+  // Checklist Template Editor Dialog State
+  const [isChecklistEditorOpen, setIsChecklistEditorOpen] = useState(false);
+  const [indicatorDomainFilter, setIndicatorDomainFilter] = useState<string>("all");
+  const [editingIndicator, setEditingIndicator] = useState<ReadinessIndicatorDef | null>(null);
+  const [isAddIndicatorOpen, setIsAddIndicatorOpen] = useState(false);
+
+  const [indFormDomain, setIndFormDomain] = useState("planning");
+  const [indFormCode, setIndFormCode] = useState("");
+  const [indFormQuestion, setIndFormQuestion] = useState("");
+  const [indFormSource, setIndFormSource] = useState("");
+  const [indFormMilestone, setIndFormMilestone] = useState<MilestoneTimeline>("4W");
+  const [indFormWeight, setIndFormWeight] = useState<number>(1);
+
+  const handleOpenEditIndicator = (ind: ReadinessIndicatorDef) => {
+    setEditingIndicator(ind);
+    setIndFormDomain(ind.domainId);
+    setIndFormCode(ind.code);
+    setIndFormQuestion(ind.question);
+    setIndFormSource(ind.sourceOfVerification);
+    setIndFormMilestone(ind.milestone);
+    setIndFormWeight(ind.weight);
+  };
+
+  const handleSaveIndicatorEdit = () => {
+    if (!editingIndicator) return;
+    if (!indFormQuestion.trim() || !indFormCode.trim()) {
+      toast({
+        title: "Incomplete Indicator",
+        description: "Please provide question text and code.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const domainObj = READINESS_DOMAINS.find((d) => d.id === indFormDomain);
+    setIndicators((prev) =>
+      prev.map((i) =>
+        i.id === editingIndicator.id
+          ? {
+              ...i,
+              domainId: indFormDomain,
+              domainName: domainObj?.name || i.domainName,
+              code: indFormCode.trim(),
+              question: indFormQuestion.trim(),
+              sourceOfVerification: indFormSource.trim(),
+              milestone: indFormMilestone,
+              weight: indFormWeight,
+            }
+          : i
+      )
+    );
+    setEditingIndicator(null);
+    toast({
+      title: "Checklist Indicator Updated",
+      description: `Indicator ${indFormCode} successfully updated.`,
+    });
+  };
+
+  const handleAddNewIndicator = () => {
+    if (!indFormQuestion.trim() || !indFormCode.trim()) {
+      toast({
+        title: "Incomplete Indicator",
+        description: "Please provide question text and code.",
+        variant: "destructive",
+      });
+      return;
+    }
+    const domainObj = READINESS_DOMAINS.find((d) => d.id === indFormDomain);
+    const newId = `ind-custom-${Date.now()}`;
+    const newInd: ReadinessIndicatorDef = {
+      id: newId,
+      domainId: indFormDomain,
+      domainName: domainObj?.name || "Planning, Coordination & Financing",
+      code: indFormCode.trim(),
+      question: indFormQuestion.trim(),
+      sourceOfVerification: indFormSource.trim() || "Field checklist verification",
+      milestone: indFormMilestone,
+      weight: indFormWeight,
+    };
+    setIndicators((prev) => [...prev, newInd]);
+    setChecklistScores((prev) => ({ ...prev, [newId]: 5 }));
+    setIsAddIndicatorOpen(false);
+    setIndFormCode("");
+    setIndFormQuestion("");
+    setIndFormSource("");
+    toast({
+      title: "New Indicator Added",
+      description: `Added "${newInd.code}: ${newInd.question.substring(0, 40)}..."`,
+    });
+  };
+
+  const handleDeleteIndicator = (id: string) => {
+    setIndicators((prev) => prev.filter((i) => i.id !== id));
+    setChecklistScores((prev) => {
+      const copy = { ...prev };
+      delete copy[id];
+      return copy;
+    });
+    toast({
+      title: "Indicator Removed",
+      description: "The indicator has been removed from the checklist.",
+    });
+  };
+
+  const handleResetIndicatorsToDefault = () => {
+    setIndicators(READINESS_INDICATORS);
+    toast({
+      title: "Checklist Template Reset",
+      description: "Restored standard WHO/UNICEF indicators template.",
+    });
+  };
+
+  // ─── Start New Assessment Modal State ──────────────────────────────────────
+  const [isNewAssessmentModalOpen, setIsNewAssessmentModalOpen] = useState(false);
+  const [newAssUnitName, setNewAssUnitName] = useState("");
+  const [newAssParentName, setNewAssParentName] = useState("");
+  const [newAssTier, setNewAssTier] = useState<AssessmentTier>("tier2_provincial");
+  const [newAssMilestone, setNewAssMilestone] = useState<MilestoneTimeline>("4W");
+  const [newAssAssessor, setNewAssAssessor] = useState(
+    (user as any)?.displayName || (user?.firstName ? `${user.firstName} ${user.lastName || ""}`.trim() : "Field Supervisor")
+  );
+  const [newAssRole, setNewAssRole] = useState("Readiness Evaluator");
+  const [newAssDate, setNewAssDate] = useState(() => new Date().toISOString().split("T")[0]);
+  const [newAssInitScore, setNewAssInitScore] = useState<"clean" | "midpoint">("clean");
+
+  const handleOpenNewAssessmentModal = () => {
+    // Auto-suggest unit name from current cascade selections if available
+    let suggestedUnit = "";
+    let suggestedParent = "";
+    const activeProv = provinces.find((p) => p.id === selectedProvinceId);
+    const activeDist = districts.find((d) => d.id === selectedDistrictId);
+
+    if (selectedFacility) {
+      suggestedUnit = selectedFacility.name;
+      suggestedParent = activeDist ? activeDist.name : activeProv ? activeProv.name : "";
+    } else if (activeDist) {
+      suggestedUnit = activeDist.name;
+      suggestedParent = activeProv ? activeProv.name : countryName;
+    } else if (activeProv) {
+      suggestedUnit = activeProv.name;
+      suggestedParent = countryName;
+    }
+    if (suggestedUnit) setNewAssUnitName(suggestedUnit);
+    if (suggestedParent) setNewAssParentName(suggestedParent);
+    setNewAssTier(selectedTier);
+    setNewAssMilestone(selectedMilestone);
+    setIsNewAssessmentModalOpen(true);
+  };
+
+  const handleStartNewAssessment = () => {
+    const unitName = newAssUnitName.trim() || "Evaluated Unit";
+    setChecklistTier(newAssTier);
+    setChecklistMilestone(newAssMilestone);
+    setChecklistEntityName(unitName);
+    setChecklistParentName(newAssParentName.trim());
+    setChecklistAssessorName(newAssAssessor.trim() || "Evaluator");
+    setChecklistAssessorRole(newAssRole.trim() || "Readiness Evaluator");
+    setChecklistDate(newAssDate);
+    setChecklistNotes("");
+
+    // Initialize fresh scores for all indicators
+    const freshScores: Record<string, number> = {};
+    indicators.forEach((ind) => {
+      freshScores[ind.id] = newAssInitScore === "midpoint" ? 5 : 0;
+    });
+    setChecklistScores(freshScores);
+
+    setIsNewAssessmentModalOpen(false);
+    setActiveTab("checklist");
+
+    toast({
+      title: "New Readiness Assessment Initialized",
+      description: `Evaluation tool ready for ${unitName} (${newAssMilestone}).`,
+    });
+
+    setTimeout(() => {
+      document.getElementById("readiness-checklist-tool")?.scrollIntoView({ behavior: "smooth" });
+    }, 150);
+  };
+
   // Checklist Form State (Data Collection Tool)
   const [checklistTier, setChecklistTier] = useState<AssessmentTier>("tier2_provincial");
   const [checklistMilestone, setChecklistMilestone] = useState<MilestoneTimeline>("4W");
@@ -1558,7 +1834,7 @@ export default function CampaignReadiness() {
   const [checklistParentName, setChecklistParentName] = useState("Central Province");
   const [checklistScores, setChecklistScores] = useState<Record<string, number>>(() => {
     const s: Record<string, number> = {};
-    READINESS_INDICATORS.forEach((i) => {
+    indicators.forEach((i) => {
       s[i.id] = 5;
     });
     return s;
@@ -1567,8 +1843,8 @@ export default function CampaignReadiness() {
 
   // Live Calculations for Checklist Form
   const checklistCalculated = useMemo(() => {
-    return calculateScoresFromRaw(checklistScores);
-  }, [checklistScores]);
+    return calculateScoresFromRaw(checklistScores, indicators);
+  }, [checklistScores, indicators]);
 
   const handleScoreChange = (indicatorId: string, val: number) => {
     setChecklistScores((prev) => ({
@@ -1607,7 +1883,7 @@ export default function CampaignReadiness() {
     setAssessments((prev) => [newRecord, ...prev]);
     toast({
       title: signOff ? "Readiness Assessment Signed Off" : "Draft Assessment Saved",
-      description: `${newRecord.entityName} readiness evaluated at ${newRecord.compositeScore}% (${newRecord.status.toUpperCase()}).`,
+      description: `${newRecord.entityName} readiness evaluated at ${newRecord.compositeScore}% (${formatReadinessStatus(newRecord.status)}).`,
     });
     setActiveTab("dashboard");
   };
@@ -1857,7 +2133,7 @@ export default function CampaignReadiness() {
   };
 
   return (
-    <div className="flex-1 space-y-6 p-4 md:p-8 pt-6 max-w-7xl mx-auto">
+    <div className="flex-1 space-y-6 p-4 md:p-6 pt-6 w-full">
       {/* ─── Top Header & Controls ────────────────────────────────────────── */}
       <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-4 border-b pb-4">
         <div>
@@ -1905,11 +2181,21 @@ export default function CampaignReadiness() {
           )}
 
           <Button
+            variant="outline"
             size="sm"
-            onClick={() => {
-              setActiveTab("checklist");
-            }}
-            className="flex items-center gap-1.5 shadow-sm bg-primary text-primary-foreground"
+            onClick={() => setIsChecklistEditorOpen(true)}
+            className="flex items-center gap-1.5 shadow-sm border-primary/30 text-primary hover:bg-primary/5"
+            title="Create, edit, or customize checklist questions"
+          >
+            <ClipboardCheck className="h-4 w-4" />
+            Checklist Template ({indicators.length})
+          </Button>
+
+          <Button
+            size="sm"
+            onClick={handleOpenNewAssessmentModal}
+            className="flex items-center gap-1.5 shadow-sm bg-primary text-primary-foreground hover:bg-primary/90"
+            title="Start new readiness evaluation for an administrative unit"
           >
             <Plus className="h-4 w-4" />
             New Assessment
@@ -2552,41 +2838,31 @@ export default function CampaignReadiness() {
                           </TableCell>
                           {visibleColumns.planning && (
                             <TableCell className="text-xs text-right">
-                              {record.domainScores.planning ?? 0}%
+                              <TrafficLightBadge value={record.domainScores.planning ?? 0} />
                             </TableCell>
                           )}
                           {visibleColumns.logistics && (
                             <TableCell className="text-xs text-right">
-                              {record.domainScores.logistics ?? 0}%
+                              <TrafficLightBadge value={record.domainScores.logistics ?? 0} />
                             </TableCell>
                           )}
                           {visibleColumns.training && (
                             <TableCell className="text-xs text-right">
-                              {record.domainScores.training ?? 0}%
+                              <TrafficLightBadge value={record.domainScores.training ?? 0} />
                             </TableCell>
                           )}
                           {visibleColumns.mobilization && (
                             <TableCell className="text-xs text-right">
-                              {record.domainScores.mobilization ?? 0}%
+                              <TrafficLightBadge value={record.domainScores.mobilization ?? 0} />
                             </TableCell>
                           )}
                           {visibleColumns.supervision && (
                             <TableCell className="text-xs text-right">
-                              {record.domainScores.supervision ?? 0}%
+                              <TrafficLightBadge value={record.domainScores.supervision ?? 0} />
                             </TableCell>
                           )}
                           <TableCell className="text-xs text-right font-bold">
-                            <span
-                              className={
-                                record.compositeScore >= readyThreshold
-                                  ? "text-emerald-600 font-bold"
-                                  : record.compositeScore >= watchlistThreshold
-                                  ? "text-amber-600 font-bold"
-                                  : "text-red-600 font-bold"
-                              }
-                            >
-                              {record.compositeScore}%
-                            </span>
+                            <TrafficLightBadge value={record.compositeScore} />
                           </TableCell>
                           <TableCell className="text-xs text-center">
                             <Badge
@@ -2712,7 +2988,7 @@ export default function CampaignReadiness() {
         {/* TAB 2: READINESS CHECKLIST (DATA COLLECTION TOOL)                   */}
         {/* ═══════════════════════════════════════════════════════════════════ */}
         <TabsContent value="checklist" className="space-y-6">
-          <Card className="border-border/60 shadow-sm">
+          <Card id="readiness-checklist-tool" className="border-border/60 shadow-sm scroll-mt-6">
             <CardHeader className="border-b bg-muted/20">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div>
@@ -2725,8 +3001,29 @@ export default function CampaignReadiness() {
                   </CardDescription>
                 </div>
 
-                <div className="flex items-center gap-2">
-                  <div className="text-right">
+                <div className="flex items-center gap-3 flex-wrap">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => setIsChecklistEditorOpen(true)}
+                    className="h-8 text-xs flex items-center gap-1.5"
+                    title="Customize checklist questions, indicators, and domains"
+                  >
+                    <ClipboardCheck className="h-3.5 w-3.5 text-primary" />
+                    Edit Checklist Template
+                  </Button>
+
+                  <Button
+                    size="sm"
+                    onClick={handleOpenNewAssessmentModal}
+                    className="h-8 text-xs flex items-center gap-1.5 bg-primary text-primary-foreground"
+                    title="Start fresh assessment"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    New Assessment
+                  </Button>
+
+                  <div className="text-right pl-3 border-l border-border/60">
                     <div className="text-xs text-muted-foreground">Live Calculated Score:</div>
                     <div className="text-xl font-bold flex items-center gap-1.5 justify-end">
                       <span>{checklistCalculated.compositeScore}%</span>
@@ -2739,7 +3036,7 @@ export default function CampaignReadiness() {
                             : "bg-red-500 text-white"
                         }
                       >
-                        {checklistCalculated.status.toUpperCase()}
+                        {formatReadinessStatus(checklistCalculated.status)}
                       </Badge>
                     </div>
                   </div>
@@ -2811,7 +3108,7 @@ export default function CampaignReadiness() {
               {/* Indicators Grouped by Domain */}
               <div className="space-y-6">
                 {READINESS_DOMAINS.map((domain) => {
-                  const domainIndicators = READINESS_INDICATORS.filter((i) => i.domainId === domain.id);
+                  const domainIndicators = indicators.filter((i) => i.domainId === domain.id);
                   const domainScore = checklistCalculated.domainScores[domain.id] || 0;
 
                   return (
@@ -2824,12 +3121,46 @@ export default function CampaignReadiness() {
                           />
                           <CardTitle className="text-sm font-semibold">{domain.name}</CardTitle>
                         </div>
-                        <Badge variant="outline" className="bg-background text-xs font-bold">
-                          Domain Score: {domainScore}%
-                        </Badge>
+                        <div className="flex items-center gap-2">
+                          <Badge variant="outline" className="bg-background text-xs font-bold">
+                            Domain Score: {domainScore}%
+                          </Badge>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setIndFormDomain(domain.id);
+                              setIsAddIndicatorOpen(true);
+                              setIsChecklistEditorOpen(true);
+                            }}
+                            className="h-6 text-[10px] px-2 text-primary"
+                            title="Add question to this domain"
+                          >
+                            <Plus className="h-3 w-3 mr-0.5" />
+                            Add Question
+                          </Button>
+                        </div>
                       </CardHeader>
                       <CardContent className="p-4 divide-y divide-border/40">
-                        {domainIndicators.map((ind) => {
+                        {domainIndicators.length === 0 ? (
+                          <div className="py-6 text-center text-xs text-muted-foreground space-y-2">
+                            <p>No questions currently configured for this domain.</p>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => {
+                                setIndFormDomain(domain.id);
+                                setIsAddIndicatorOpen(true);
+                                setIsChecklistEditorOpen(true);
+                              }}
+                              className="text-xs h-7 gap-1"
+                            >
+                              <Plus className="h-3 w-3" />
+                              Add Indicator Question
+                            </Button>
+                          </div>
+                        ) : (
+                          domainIndicators.map((ind) => {
                           const currentScore = checklistScores[ind.id] ?? 5;
 
                           return (
@@ -2896,7 +3227,8 @@ export default function CampaignReadiness() {
                               </div>
                             </div>
                           );
-                        })}
+                        })
+                      )}
                       </CardContent>
                     </Card>
                   );
@@ -3043,14 +3375,26 @@ export default function CampaignReadiness() {
                           </Button>
                         </TableCell>
                         <TableCell className="text-xs text-right">
-                          <Button
-                            size="icon"
-                            variant="ghost"
-                            className="h-6 w-6 text-destructive"
-                            onClick={() => setActions((prev) => prev.filter((a) => a.id !== act.id))}
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </Button>
+                          <div className="flex items-center justify-end gap-1">
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-6 w-6 text-primary hover:text-primary hover:bg-primary/10"
+                              onClick={() => handleOpenEditAction(act)}
+                              title="Edit Bottleneck Resolution Action"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="h-6 w-6 text-destructive hover:text-destructive hover:bg-destructive/10"
+                              onClick={() => setActions((prev) => prev.filter((a) => a.id !== act.id))}
+                              title="Delete Action Item"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </Button>
+                          </div>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -3260,13 +3604,13 @@ export default function CampaignReadiness() {
                 <Badge
                   className={
                     viewAssessmentDetail.compositeScore >= readyThreshold
-                      ? "bg-emerald-500"
+                      ? "bg-emerald-500 text-white"
                       : viewAssessmentDetail.compositeScore >= watchlistThreshold
-                      ? "bg-amber-500"
-                      : "bg-red-500"
+                      ? "bg-amber-500 text-white"
+                      : "bg-red-500 text-white"
                   }
                 >
-                  {viewAssessmentDetail.compositeScore}% ({viewAssessmentDetail.status.toUpperCase()})
+                  {viewAssessmentDetail.compositeScore}% ({formatReadinessStatus(viewAssessmentDetail.status)})
                 </Badge>
               </DialogTitle>
               <DialogDescription>
@@ -3293,7 +3637,7 @@ export default function CampaignReadiness() {
 
               <div className="border rounded-lg divide-y text-xs">
                 <div className="p-2 bg-muted/30 font-semibold">Individual Indicator Scores:</div>
-                {READINESS_INDICATORS.map((ind) => {
+                {indicators.map((ind) => {
                   const s = viewAssessmentDetail.scores[ind.id] ?? 0;
                   return (
                     <div key={ind.id} className="p-2 flex items-center justify-between hover:bg-muted/20">
@@ -3479,6 +3823,527 @@ export default function CampaignReadiness() {
             </Button>
             <Button size="sm" onClick={handleCreateAction}>
               Log Action Item
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ─── START NEW ASSESSMENT MODAL ────────────────────────────────────── */}
+      <Dialog open={isNewAssessmentModalOpen} onOpenChange={setIsNewAssessmentModalOpen}>
+        <DialogContent className="max-w-xl">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-primary">
+              <ClipboardCheck className="h-5 w-5" />
+              Start New Operational Readiness Assessment
+            </DialogTitle>
+            <DialogDescription>
+              Initialize a standardized WHO Pre-SIA readiness evaluation for a specific administrative level.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-4 my-2 text-xs">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Evaluation Tier *</Label>
+                <Select value={newAssTier} onValueChange={(v) => setNewAssTier(v as AssessmentTier)}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="tier1_national">Tier 1: National checks Province</SelectItem>
+                    <SelectItem value="tier2_provincial">Tier 2: Province checks District</SelectItem>
+                    <SelectItem value="tier3_district">Tier 3: District checks Health Facility</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Milestone Timeline *</Label>
+                <Select value={newAssMilestone} onValueChange={(v) => setNewAssMilestone(v as MilestoneTimeline)}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="12W">12W (Planning &amp; Budgeting)</SelectItem>
+                    <SelectItem value="8W">8W (Microplanning Validation)</SelectItem>
+                    <SelectItem value="4W">4W (Week 4 Operational Review)</SelectItem>
+                    <SelectItem value="2W">2W (Logistics &amp; Syringes Delivery)</SelectItem>
+                    <SelectItem value="1W">1W (Final Readiness Check)</SelectItem>
+                    <SelectItem value="D-1">D-1 (Go / No-Go Decision)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Evaluated Unit Name *</Label>
+                <Input
+                  value={newAssUnitName}
+                  onChange={(e) => setNewAssUnitName(e.target.value)}
+                  placeholder="e.g. Kabwe District or Chimbamilonga Clinic"
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Parent Administrative Unit / Province</Label>
+                <Input
+                  value={newAssParentName}
+                  onChange={(e) => setNewAssParentName(e.target.value)}
+                  placeholder="e.g. Central Province"
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Lead Evaluator / Supervisor *</Label>
+                <Input
+                  value={newAssAssessor}
+                  onChange={(e) => setNewAssAssessor(e.target.value)}
+                  placeholder="e.g. Dr. B. Chilufya"
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Evaluator Title / Role</Label>
+                <Input
+                  value={newAssRole}
+                  onChange={(e) => setNewAssRole(e.target.value)}
+                  placeholder="e.g. EPI Technical Officer"
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Assessment Date</Label>
+                <Input
+                  type="date"
+                  value={newAssDate}
+                  onChange={(e) => setNewAssDate(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Initial Checklist Baseline</Label>
+                <Select value={newAssInitScore} onValueChange={(v) => setNewAssInitScore(v as any)}>
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="clean">Clean Slate (All items 0 / Not Started)</SelectItem>
+                    <SelectItem value="midpoint">In-Progress Midpoint (All items 5 / 50%)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            <div className="p-3 bg-muted/40 rounded-lg text-muted-foreground text-[11px] space-y-1">
+              <div className="font-semibold text-foreground flex items-center gap-1.5">
+                <Info className="h-3.5 w-3.5 text-primary" />
+                Evaluation Checklist Template
+              </div>
+              <p>
+                Initializing will populate all active {indicators.length} indicator questions across the 5 WHO domains into the checklist scoring tool.
+              </p>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setIsNewAssessmentModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" onClick={handleStartNewAssessment} className="bg-primary text-primary-foreground">
+              <ClipboardCheck className="h-4 w-4 mr-1.5" />
+              Initialize Checklist Tool
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ─── EDIT BOTTLENECK ACTION ITEM DIALOG ───────────────────────────── */}
+      <Dialog open={isEditActionDialogOpen} onOpenChange={setIsEditActionDialogOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2 text-primary">
+              <Pencil className="h-5 w-5" />
+              Edit Bottleneck Resolution Action Item
+            </DialogTitle>
+            <DialogDescription>
+              Update corrective action plan, designated focal lead, status, and deadlines.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="space-y-3 my-2 text-xs">
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Target Administrative Unit *</Label>
+              <Input
+                value={editActionTarget}
+                onChange={(e) => setEditActionTarget(e.target.value)}
+                placeholder="e.g. Eastern Cape"
+                className="h-8 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Operational Domain *</Label>
+              <Select value={editActionDomain} onValueChange={setEditActionDomain}>
+                <SelectTrigger className="h-8 text-xs">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {READINESS_DOMAINS.map((d) => (
+                    <SelectItem key={d.id} value={d.name}>
+                      {d.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Identified Bottleneck / Gap *</Label>
+              <Input
+                value={editActionIssue}
+                onChange={(e) => setEditActionIssue(e.target.value)}
+                placeholder="e.g. Operational funds disbursement tranche pending"
+                className="h-8 text-xs"
+              />
+            </div>
+
+            <div className="space-y-1">
+              <Label className="text-xs font-semibold">Required Corrective Action *</Label>
+              <Textarea
+                value={editActionRequired}
+                onChange={(e) => setEditActionRequired(e.target.value)}
+                placeholder="e.g. Escalate to National Treasury and MoH Finance Unit"
+                className="min-h-[70px] text-xs"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Responsible Focal Person</Label>
+                <Input
+                  value={editActionPerson}
+                  onChange={(e) => setEditActionPerson(e.target.value)}
+                  placeholder="e.g. National Readiness Team Lead"
+                  className="h-8 text-xs"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Resolution Deadline</Label>
+                <Input
+                  type="date"
+                  value={editActionDeadline}
+                  onChange={(e) => setEditActionDeadline(e.target.value)}
+                  className="h-8 text-xs"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Priority Level</Label>
+                <Select
+                  value={editActionPriority}
+                  onValueChange={(v) => setEditActionPriority(v as any)}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="high">High (Threatens Campaign Launch)</SelectItem>
+                    <SelectItem value="medium">Medium (Requires Resolution by 2W)</SelectItem>
+                    <SelectItem value="low">Low (Operational Optimization)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+
+              <div className="space-y-1">
+                <Label className="text-xs font-semibold">Resolution Status</Label>
+                <Select
+                  value={editActionStatus}
+                  onValueChange={(v) => setEditActionStatus(v as any)}
+                >
+                  <SelectTrigger className="h-8 text-xs">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="open">Open (Unresolved)</SelectItem>
+                    <SelectItem value="in_progress">In Progress</SelectItem>
+                    <SelectItem value="resolved">Resolved</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setIsEditActionDialogOpen(false)}>
+              Cancel
+            </Button>
+            <Button size="sm" onClick={handleSaveEditAction} className="bg-primary text-primary-foreground">
+              Save Changes
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ─── CHECKLIST TEMPLATE & INDICATOR EDITOR MODAL ─────────────────── */}
+      <Dialog open={isChecklistEditorOpen} onOpenChange={setIsChecklistEditorOpen}>
+        <DialogContent className="max-w-4xl max-h-[88vh] overflow-y-auto">
+          <DialogHeader>
+            <div className="flex items-center justify-between">
+              <div>
+                <DialogTitle className="flex items-center gap-2 text-primary">
+                  <ClipboardCheck className="h-5 w-5" />
+                  Readiness Checklist Template &amp; Indicator Manager
+                </DialogTitle>
+                <DialogDescription>
+                  Configure and customize standard WHO pre-SIA indicator questions across all 5 operational domains.
+                </DialogDescription>
+              </div>
+              <Badge variant="outline" className="text-xs font-mono">
+                {indicators.length} Active Indicators
+              </Badge>
+            </div>
+          </DialogHeader>
+
+          {/* Form to Add or Edit Indicator */}
+          {(isAddIndicatorOpen || editingIndicator) && (
+            <Card className="border-primary/40 bg-primary/5 my-2">
+              <CardHeader className="p-3 border-b bg-primary/10">
+                <CardTitle className="text-xs font-semibold flex items-center justify-between">
+                  <span>{editingIndicator ? `Edit Indicator (${editingIndicator.code})` : "Add New Indicator Question"}</span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="h-6 text-xs"
+                    onClick={() => {
+                      setEditingIndicator(null);
+                      setIsAddIndicatorOpen(false);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="p-3 space-y-3 text-xs">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold">Domain *</Label>
+                    <Select value={indFormDomain} onValueChange={setIndFormDomain}>
+                      <SelectTrigger className="h-8 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {READINESS_DOMAINS.map((d) => (
+                          <SelectItem key={d.id} value={d.id}>
+                            {d.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold">Indicator Code (e.g. 1.7) *</Label>
+                    <Input
+                      value={indFormCode}
+                      onChange={(e) => setIndFormCode(e.target.value)}
+                      placeholder="e.g. 1.7 or 2.6"
+                      className="h-8 text-xs"
+                    />
+                  </div>
+
+                  <div className="space-y-1">
+                    <Label className="text-xs font-semibold">Evaluation Milestone</Label>
+                    <Select value={indFormMilestone} onValueChange={(v) => setIndFormMilestone(v as MilestoneTimeline)}>
+                      <SelectTrigger className="h-8 text-xs">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="12W">12W (Planning)</SelectItem>
+                        <SelectItem value="8W">8W (Microplanning)</SelectItem>
+                        <SelectItem value="4W">4W (Week 4)</SelectItem>
+                        <SelectItem value="2W">2W (Logistics)</SelectItem>
+                        <SelectItem value="1W">1W (Final)</SelectItem>
+                        <SelectItem value="D-1">D-1 (Go / No-Go)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                  </div>
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">Checklist Evaluation Question *</Label>
+                  <Textarea
+                    value={indFormQuestion}
+                    onChange={(e) => setIndFormQuestion(e.target.value)}
+                    placeholder="e.g. Are cold chain contingency generators tested and fueled at district store?"
+                    className="min-h-[60px] text-xs"
+                  />
+                </div>
+
+                <div className="space-y-1">
+                  <Label className="text-xs font-semibold">Source of Verification / Evidence</Label>
+                  <Input
+                    value={indFormSource}
+                    onChange={(e) => setIndFormSource(e.target.value)}
+                    placeholder="e.g. Generator test logbook, fuel purchase receipts, maintenance checklist"
+                    className="h-8 text-xs"
+                  />
+                </div>
+
+                <div className="flex justify-end gap-2 pt-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      setEditingIndicator(null);
+                      setIsAddIndicatorOpen(false);
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={editingIndicator ? handleSaveIndicatorEdit : handleAddNewIndicator}
+                    className="bg-primary text-primary-foreground"
+                  >
+                    <Check className="h-3.5 w-3.5 mr-1" />
+                    {editingIndicator ? "Save Indicator Changes" : "Add Indicator to Template"}
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Controls Bar: Filter Domain, Add Button, Reset Button */}
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-2 my-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <Label className="text-xs font-semibold text-muted-foreground">Filter Domain:</Label>
+              <Select value={indicatorDomainFilter} onValueChange={setIndicatorDomainFilter}>
+                <SelectTrigger className="h-8 text-xs w-[220px]">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Domains ({indicators.length})</SelectItem>
+                  {READINESS_DOMAINS.map((d) => (
+                    <SelectItem key={d.id} value={d.id}>
+                      {d.name} ({indicators.filter((i) => i.domainId === d.id).length})
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={handleResetIndicatorsToDefault}
+                className="h-8 text-xs flex items-center gap-1.5 text-muted-foreground hover:text-foreground"
+                title="Restore default WHO/UNICEF checklist template"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                Reset to Standard Defaults
+              </Button>
+
+              {!isAddIndicatorOpen && !editingIndicator && (
+                <Button
+                  size="sm"
+                  onClick={() => {
+                    setIndFormDomain(indicatorDomainFilter !== "all" ? indicatorDomainFilter : "planning");
+                    setIndFormCode("");
+                    setIndFormQuestion("");
+                    setIndFormSource("");
+                    setIsAddIndicatorOpen(true);
+                  }}
+                  className="h-8 text-xs flex items-center gap-1.5 bg-primary text-primary-foreground"
+                >
+                  <Plus className="h-3.5 w-3.5" />
+                  Add New Indicator
+                </Button>
+              )}
+            </div>
+          </div>
+
+          {/* Indicators List Table */}
+          <div className="border rounded-md overflow-hidden">
+            <Table>
+              <TableHeader className="bg-muted/40">
+                <TableRow>
+                  <TableHead className="w-16 text-xs">Code</TableHead>
+                  <TableHead className="w-32 text-xs">Domain</TableHead>
+                  <TableHead className="text-xs">Question &amp; Verification Evidence</TableHead>
+                  <TableHead className="w-20 text-xs text-center">Milestone</TableHead>
+                  <TableHead className="w-20 text-xs text-right">Actions</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {indicators
+                  .filter((ind) => indicatorDomainFilter === "all" || ind.domainId === indicatorDomainFilter)
+                  .map((ind) => (
+                    <TableRow key={ind.id} className="hover:bg-muted/30">
+                      <TableCell className="text-xs font-mono font-bold text-primary">
+                        {ind.code}
+                      </TableCell>
+                      <TableCell className="text-xs">
+                        <Badge variant="outline" className="text-[10px] whitespace-nowrap">
+                          {ind.domainName.split(" ")[0]}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs space-y-1">
+                        <div className="font-medium text-foreground">{ind.question}</div>
+                        <div className="text-[11px] text-muted-foreground flex items-center gap-1">
+                          <Info className="h-3 w-3 text-muted-foreground shrink-0" />
+                          <span>{ind.sourceOfVerification}</span>
+                        </div>
+                      </TableCell>
+                      <TableCell className="text-xs text-center font-mono">
+                        <Badge variant="secondary" className="text-[10px]">
+                          {ind.milestone}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-xs text-right">
+                        <div className="flex items-center justify-end gap-1">
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 text-primary hover:text-primary hover:bg-primary/10"
+                            onClick={() => handleOpenEditIndicator(ind)}
+                            title="Edit question text and verification"
+                          >
+                            <Pencil className="h-3.5 w-3.5" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                            onClick={() => handleDeleteIndicator(ind.id)}
+                            title="Remove indicator from checklist"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </Button>
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          <DialogFooter className="mt-4">
+            <Button size="sm" onClick={() => setIsChecklistEditorOpen(false)}>
+              Done
             </Button>
           </DialogFooter>
         </DialogContent>

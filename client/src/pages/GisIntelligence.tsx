@@ -2,6 +2,7 @@ import { useState, useMemo, useRef } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { TrafficLightBadge } from "@/components/TrafficLightBadge";
 import {
   evaluateSeasonalAccessibility,
   evaluateWhoLqasLot,
@@ -39,7 +40,11 @@ import {
   Sparkles,
 } from "lucide-react";
 
-export default function GisIntelligence() {
+export default function GisIntelligence({
+  defaultTab = "voronoi",
+}: {
+  defaultTab?: "voronoi" | "outreach" | "seasonal" | "lqas";
+}) {
   const { toast } = useToast();
   const queryClient = useQueryClient();
 
@@ -255,7 +260,7 @@ export default function GisIntelligence() {
         </div>
       </div>
 
-      <Tabs defaultValue="voronoi">
+      <Tabs defaultValue={defaultTab}>
         <TabsList className="grid w-full grid-cols-2 lg:grid-cols-4">
           <TabsTrigger value="voronoi" className="gap-1.5"><Map className="h-4 w-4" /> Auto-Catchments</TabsTrigger>
           <TabsTrigger value="outreach" className="gap-1.5"><Target className="h-4 w-4" /> Outreach Optimizer</TabsTrigger>
@@ -610,7 +615,7 @@ export default function GisIntelligence() {
                         <td className="py-2 pr-3 font-medium">{l.lotName}</td>
                         <td className="py-2 pr-3 font-mono">{l.childrenVaccinated} / {l.childrenSampled}</td>
                         <td className="py-2 pr-3 font-mono">{l.childrenUnvaccinated}</td>
-                        <td className="py-2 pr-3 font-mono">{l.coveragePercent}%</td>
+                        <td className="py-2 pr-3"><TrafficLightBadge value={Number(l.coveragePercent)} decimals={1} /></td>
                         <td className="py-2">
                           <Badge variant={l.passStatus === "pass" ? "outline" : "destructive"}>
                             {String(l.passStatus).toUpperCase()}{l.mopUpRequired ? " · MOP-UP" : ""}

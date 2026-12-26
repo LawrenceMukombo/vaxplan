@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { COUNTRY_CONFIGS, type CountryConfig } from "@/lib/countryConfig";
 import { loadActiveTenant } from "@/lib/tenantCache";
+import { setRuntimeCartoApiKey } from "@/lib/gis/basemapRegistry";
 
 interface ActiveTenantLike {
   id?: string;
@@ -85,6 +86,10 @@ export function CountryThemeController() {
   useEffect(() => {
     const effective = activeTenant ?? (loadActiveTenant() as ActiveTenantLike | null);
     const brand = resolveCountryBrand(effective);
+    const savedCartoKey = (effective?.settings as any)?.gis?.cartoApiKey;
+    if (savedCartoKey) {
+      setRuntimeCartoApiKey(savedCartoKey);
+    }
 
     if (typeof document === "undefined") return;
     const root = document.documentElement;

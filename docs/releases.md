@@ -4,6 +4,16 @@ This document tracks technical releases, architectural updates, database migrati
 
 ---
 
+## Release v2.2.0 (2026-12-26) — Full WHO DQA, Traffic-Light Comparisons & Settings Branding/CARTO UI
+
+### Highlights
+- **Full WHO DQA / DQS Workspace (`/dqa`):** 3-source recount verification, 5 WHO DQS quality domains, Verification Factor & Accuracy Ratio traffic-light league table, and CSV export.
+- **Direct Sidebar Links:** Direct navigation items for **WHO LQAS & RCA** (`/sia/lqas`), **WHO DQA (Data Quality)** (`/dqa`), **AEFI Safety** (`/aefi`), and **Cold Chain Temp Logs** (`/cold-chain/temperatures`).
+- **Country Branding & CARTO API Key UI:** Configure national flag color gradients, country logos, browser favicons, and your authenticated CARTO API key directly under **Settings → Appearance & Export**.
+- **Universal Traffic-Light Badges (`TrafficLightBadge.tsx`):** Color-coded percentage pills (`🟢 ≥80%`, `🟠 60–79%`, `🔴 <60%`) across Campaign Readiness League Table domains, DQA, and WHO LQAS.
+
+---
+
 ## Release v2.1.0 (2026-12-26) — Workflow Linkage, User Activity & Country National Themes
 
 ### Highlights

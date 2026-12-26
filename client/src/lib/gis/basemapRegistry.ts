@@ -60,13 +60,24 @@ const TILE_SERVICE_HOST = (typeof import.meta !== "undefined" && import.meta.env
   ? import.meta.env.VITE_TILE_SERVICE_HOST
   : "";
 
-// CARTO API key must be supplied via authorized environment configuration (never hard-coded in source)
-export const CARTO_API_KEY =
+// CARTO API key is supplied via authorized environment configuration or runtime admin Settings (never hard-coded in source)
+const ENV_CARTO_API_KEY =
   typeof import.meta !== "undefined" && import.meta.env?.VITE_CARTO_API_KEY
     ? String(import.meta.env.VITE_CARTO_API_KEY).trim()
     : "";
 
-export const HAS_CARTO_KEY = Boolean(CARTO_API_KEY);
+let runtimeCartoKey = "";
+
+export function setRuntimeCartoApiKey(key: string | null | undefined): void {
+  runtimeCartoKey = key ? String(key).trim() : "";
+}
+
+export function getActiveCartoApiKey(): string {
+  return runtimeCartoKey || ENV_CARTO_API_KEY;
+}
+
+export const CARTO_API_KEY = ENV_CARTO_API_KEY;
+export const HAS_CARTO_KEY = Boolean(ENV_CARTO_API_KEY);
 
 /** Standard CARTO tile key query parameter */
 export const CARTO_KEY_PARAM = CARTO_API_KEY ? `?key=${CARTO_API_KEY}` : "";

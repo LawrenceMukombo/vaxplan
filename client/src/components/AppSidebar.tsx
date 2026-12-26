@@ -163,6 +163,7 @@ const siaNavItems: NavItem[] = [
   { title: "Supervision Checklist", path: "/supervision-tools", icon: ClipboardCheck, moduleKey: "campaignSupervision" },
   { title: "House-to-House", path: "/house-to-house", icon: Home, moduleKey: "houseToHouse" },
   { title: "PCE (Post-Campaign)", path: "/pce", icon: ClipboardCheck, moduleKey: "pce" },
+  { title: "WHO LQAS & RCA", path: "/sia/lqas", icon: ClipboardCheck, moduleKey: "pce" },
   { title: "Summary Sheets", path: "/campaigns/summary-sheets", icon: FileSpreadsheet, moduleKey: "campaignSummaries" },
   { title: "Real-Time Dashboard", path: "/campaigns/realtime-dashboard", icon: Activity, moduleKey: "campaignDashboard" },
 ];
@@ -200,6 +201,7 @@ const clinicalNavItems: NavItem[] = [
 const logisticsNavItems: NavItem[] = [
   { title: "Stock Ledger", path: "/stock", icon: Package, moduleKey: "stock" },
   { title: "Cold Chain Inventory", path: "/cold-chain", icon: Snowflake, moduleKey: "coldChain" },
+  { title: "Cold Chain Temp Logs", path: "/cold-chain/temperatures", icon: Snowflake, moduleKey: "coldChain" },
   { title: "Hard-to-Reach", path: "/htr", icon: AlertTriangle, moduleKey: "htr" },
   { title: "Vaccine Calculator", path: "/vaccines", icon: Calculator, moduleKey: "calculator" },
   { title: "Operational Budget", path: "/budget", icon: DollarSign, moduleKey: "budget" },
@@ -226,7 +228,8 @@ const fieldNavItems: NavItem[] = [
 const surveillanceNavItems: NavItem[] = [
   { title: "VPD Risk Assessment", path: "/risk-assessments", icon: Activity, moduleKey: "riskAssessment" },
   { title: "Surveillance", path: "/surveillance", icon: ShieldCheck, moduleKey: "surveillance" },
-  { title: "AEFI & WHO Standards", path: "/global-standards", icon: ShieldCheck, moduleKey: "surveillance" },
+  { title: "AEFI Safety", path: "/aefi", icon: ShieldCheck, moduleKey: "surveillance" },
+  { title: "WHO DQA (Data Quality)", path: "/dqa", icon: ClipboardCheck, moduleKey: "supervision" },
   { title: "GIS Spatial Intelligence", path: "/gis-intelligence", icon: Map, moduleKey: "map" },
   { title: "Supervision Tools", path: "/supervision-tools", icon: ClipboardCheck, moduleKey: "supervisionTools" },
   { title: "Supportive Supervision", path: "/supervision", icon: ClipboardList, moduleKey: "supervision" },

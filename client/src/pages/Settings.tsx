@@ -9,6 +9,7 @@ import { Separator } from "@/components/ui/separator";
 import { useAuth } from "@/hooks/useAuth";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { ThemeToggle } from "@/components/ThemeToggle";
+import { CountryBrandingSettingsCard } from "@/components/CountryBrandingSettingsCard";
 import { useState, useEffect } from "react";
 import { useSearch } from "wouter";
 import { useToast } from "@/hooks/use-toast";
@@ -2681,6 +2682,7 @@ export default function Settings() {
           </div>
 
           <div className="space-y-6">
+            <CountryBrandingSettingsCard />
             <Card>
               <CardHeader>
                 <CardTitle className="text-lg flex items-center gap-2">
