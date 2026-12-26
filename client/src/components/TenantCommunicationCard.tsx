@@ -4,7 +4,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { MessageSquare, Mail, Phone, Send } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { GeoCascadeFilter } from "@/components/GeoCascadeFilter";
+import { MessageSquare, Mail, Phone, Send, Radio } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -31,17 +33,66 @@ export function TenantCommunicationCard() {
   });
 
   // SMS Settings
-  const [smsProvider, setSmsProvider] = useState("mock");
+  const [smsProvider, setSmsProvider] = useState("android_sms");
   const [smsAccountSid, setSmsAccountSid] = useState("");
   const [smsAuthToken, setSmsAuthToken] = useState("");
-  const [smsSenderNumber, setSmsSenderNumber] = useState("");
+  const [smsSenderNumber, setSmsSenderNumber] = useState("+260963328807");
 
-  // Android SMS Gateway Settings
-  const [androidSmsServerUrl, setAndroidSmsServerUrl] = useState("http://192.168.1.1:8080");
-  const [androidSmsUsername, setAndroidSmsUsername] = useState("user");
+  // Android SMS Gateway Settings (defaults to Open-Source Cloud Server for VPS compatibility)
+  const [androidSmsServerUrl, setAndroidSmsServerUrl] = useState("https://api.sms-gate.app/3rdparty/v1");
+  const [androidSmsUsername, setAndroidSmsUsername] = useState("");
   const [androidSmsPassword, setAndroidSmsPassword] = useState("");
   const [isCheckingAndroidStatus, setIsCheckingAndroidStatus] = useState(false);
   const [androidSmsStatus, setAndroidSmsStatus] = useState<{ online: boolean; deviceName?: string; simSlots?: number; message?: string } | null>(null);
+
+  // SMS Broadcast Studio State
+  const [broadcastAudience, setBroadcastAudience] = useState<"custom" | "staff" | "test_self">("custom");
+  const [broadcastRecipientsText, setBroadcastRecipientsText] = useState("+260963328807");
+  const [broadcastMessage, setBroadcastMessage] = useState("");
+  const [broadcastProvId, setBroadcastProvId] = useState<number | null>(null);
+  const [broadcastDistId, setBroadcastDistId] = useState<number | null>(null);
+  const [broadcastFacId, setBroadcastFacId] = useState<number | null>(null);
+  const [isBroadcasting, setIsBroadcasting] = useState(false);
+  const [broadcastResult, setBroadcastResult] = useState<{
+    success: boolean;
+    total: number;
+    sent: number;
+    failed: number;
+    errors?: string[];
+  } | null>(null);
+
+  const handleSendBroadcast = async () => {
+    if (!broadcastMessage.trim()) {
+      toast({ title: "Message required", description: "Type the SMS broadcast message first.", variant: "destructive" });
+      return;
+    }
+    setIsBroadcasting(true);
+    setBroadcastResult(null);
+    try {
+      const res: any = await apiRequest("POST", "/api/me/tenant/sms/broadcast", {
+        audience: broadcastAudience,
+        recipients: broadcastRecipientsText,
+        message: broadcastMessage.trim(),
+        provinceId: broadcastProvId,
+        districtId: broadcastDistId,
+        facilityId: broadcastFacId,
+        serverUrl: androidSmsServerUrl,
+        username: androidSmsUsername,
+        password: androidSmsPassword,
+      });
+      setBroadcastResult(res);
+      refetchLogs();
+      toast({
+        title: res.failed === 0 ? "SMS Broadcast Queued" : "SMS Broadcast Completed with Warnings",
+        description: `Sent: ${res.sent}/${res.total} via ${res.provider} (SIM ${res.senderNumber}).`,
+        variant: res.sent > 0 ? "default" : "destructive",
+      });
+    } catch (err: any) {
+      toast({ title: "SMS Broadcast Failed", description: err.message, variant: "destructive" });
+    } finally {
+      setIsBroadcasting(false);
+    }
+  };
 
   // WhatsApp Settings
   const [waProvider, setWaProvider] = useState("wppconnect");
@@ -125,15 +176,15 @@ export function TenantCommunicationCard() {
     if (tenant?.settings?.communication) {
       const comm = tenant.settings.communication;
       if (comm.sms) {
-        setSmsProvider(comm.sms.provider || "mock");
+        setSmsProvider(comm.sms.provider || "android_sms");
         setSmsAccountSid(comm.sms.accountSid || "");
         setSmsAuthToken(comm.sms.authToken || "");
-        setSmsSenderNumber(comm.sms.senderNumber || "");
+        setSmsSenderNumber(comm.sms.senderNumber || "+260963328807");
       }
       if (comm.sms?.provider === "android_sms" || comm.androidSms) {
         const asCfg = comm.androidSms || {};
-        setAndroidSmsServerUrl(asCfg.serverUrl || comm.sms?.serverUrl || "http://192.168.1.1:8080");
-        setAndroidSmsUsername(asCfg.username || comm.sms?.username || "user");
+        setAndroidSmsServerUrl(asCfg.serverUrl || comm.sms?.serverUrl || "https://api.sms-gate.app/3rdparty/v1");
+        setAndroidSmsUsername(asCfg.username || comm.sms?.username || "");
         setAndroidSmsPassword(asCfg.password || comm.sms?.password || "");
       }
       if (comm.whatsapp) {
@@ -462,37 +513,76 @@ export function TenantCommunicationCard() {
           </div>
           {smsProvider === "android_sms" && (
             <div className="space-y-4 pt-1">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="space-y-2">
-                  <Label className="text-xs">Android Device URL</Label>
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border bg-emerald-50/60 dark:bg-emerald-950/20 px-3 py-2 text-xs">
+                <div className="space-y-0.5">
+                  <div className="font-semibold text-emerald-900 dark:text-emerald-200">
+                    Open-Source SMS Gateway (SMSGate) · Linked SIM: {smsSenderNumber || "+260963328807"}
+                  </div>
+                  <div className="text-[11px] text-emerald-800/80 dark:text-emerald-300/80">
+                    100% free open-source gateway using your own Android SIM card (0963328807). Use Cloud Mode for Hostinger VPS.
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={androidSmsServerUrl.includes("api.sms-gate.app") ? "default" : "outline"}
+                    className="h-7 text-[11px]"
+                    onClick={() => setAndroidSmsServerUrl("https://api.sms-gate.app/3rdparty/v1")}
+                  >
+                    Cloud Mode (VPS)
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={!androidSmsServerUrl.includes("api.sms-gate.app") ? "default" : "outline"}
+                    className="h-7 text-[11px]"
+                    onClick={() => setAndroidSmsServerUrl("http://192.168.1.100:8080")}
+                  >
+                    Local WiFi Mode
+                  </Button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <div className="space-y-2 md:col-span-2">
+                  <Label className="text-xs">Gateway Server URL</Label>
                   <Input
-                    placeholder="http://192.168.1.1:8080"
+                    placeholder="https://api.sms-gate.app/3rdparty/v1"
                     value={androidSmsServerUrl}
                     onChange={(e) => setAndroidSmsServerUrl(e.target.value)}
                     disabled={isLoading}
                   />
-                  <p className="text-[10px] text-muted-foreground">Local URL shown in the SMS Gateway app</p>
+                  <p className="text-[10px] text-muted-foreground">Cloud Mode works directly from vaxplan.org without port forwarding</p>
                 </div>
                 <div className="space-y-2">
-                  <Label className="text-xs">Username</Label>
+                  <Label className="text-xs">Sender SIM Number</Label>
                   <Input
-                    placeholder="user"
+                    placeholder="+260963328807"
+                    value={smsSenderNumber}
+                    onChange={(e) => setSmsSenderNumber(e.target.value)}
+                    disabled={isLoading}
+                  />
+                  <p className="text-[10px] text-muted-foreground">Your SIM (0963328807)</p>
+                </div>
+                <div className="space-y-2">
+                  <Label className="text-xs">App Username</Label>
+                  <Input
+                    placeholder="Shown in SMSGate app"
                     value={androidSmsUsername}
                     onChange={(e) => setAndroidSmsUsername(e.target.value)}
                     disabled={isLoading}
                   />
-                  <p className="text-[10px] text-muted-foreground">Default is &quot;user&quot;</p>
                 </div>
-                <div className="space-y-2">
-                  <Label className="text-xs">Password</Label>
+                <div className="space-y-2 md:col-span-2">
+                  <Label className="text-xs">App Password</Label>
                   <Input
                     type="password"
-                    placeholder="App password"
+                    placeholder="Password shown in SMSGate app"
                     value={androidSmsPassword}
                     onChange={(e) => setAndroidSmsPassword(e.target.value)}
                     disabled={isLoading}
                   />
-                  <p className="text-[10px] text-muted-foreground">Set in the app settings</p>
                 </div>
               </div>
 
@@ -570,6 +660,130 @@ export function TenantCommunicationCard() {
             </div>
           )}
           
+          {/* Open-Source SMS Broadcast Studio */}
+          <div className="rounded-xl border bg-card p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Radio className="h-4 w-4 text-primary" />
+                <span className="text-sm font-semibold">Broadcast SMS Studio</span>
+                <Badge variant="outline" className="text-[10px]">
+                  SIM: {smsSenderNumber || "+260963328807"}
+                </Badge>
+              </div>
+              <span className="text-[11px] text-muted-foreground">
+                {broadcastMessage.length} chars · {Math.max(1, Math.ceil(broadcastMessage.length / 160))} SMS segment(s)
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant={broadcastAudience === "custom" ? "default" : "outline"}
+                onClick={() => setBroadcastAudience("custom")}
+                className="text-xs"
+              >
+                Custom Phone List
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={broadcastAudience === "staff" ? "default" : "outline"}
+                onClick={() => setBroadcastAudience("staff")}
+                className="text-xs"
+              >
+                Active Staff Roster (Cascade)
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                variant={broadcastAudience === "test_self" ? "default" : "outline"}
+                onClick={() => setBroadcastAudience("test_self")}
+                className="text-xs"
+              >
+                Test My Number (0963328807)
+              </Button>
+            </div>
+
+            {broadcastAudience === "custom" && (
+              <div className="space-y-1">
+                <Label className="text-xs">Recipient Numbers (comma or newline separated — local 09... auto-formats to +260...)</Label>
+                <Textarea
+                  rows={2}
+                  value={broadcastRecipientsText}
+                  onChange={(e) => setBroadcastRecipientsText(e.target.value)}
+                  placeholder="0963328807, 0977123456, +260955123456"
+                  className="text-xs font-mono"
+                />
+              </div>
+            )}
+
+            {broadcastAudience === "staff" && (
+              <div className="rounded-lg border bg-muted/20 p-3">
+                <GeoCascadeFilter
+                  provinceId={broadcastProvId}
+                  districtId={broadcastDistId}
+                  facilityId={broadcastFacId}
+                  onProvinceChange={(id) => {
+                    setBroadcastProvId(id);
+                    setBroadcastDistId(null);
+                    setBroadcastFacId(null);
+                  }}
+                  onDistrictChange={(id) => {
+                    setBroadcastDistId(id);
+                    setBroadcastFacId(null);
+                  }}
+                  onFacilityChange={setBroadcastFacId}
+                  showFacility
+                  strictCascade
+                  testIdPrefix="sms-broadcast-geo"
+                />
+              </div>
+            )}
+
+            <div className="space-y-1">
+              <Label className="text-xs">Broadcast SMS Message</Label>
+              <Textarea
+                rows={3}
+                value={broadcastMessage}
+                onChange={(e) => setBroadcastMessage(e.target.value)}
+                placeholder="Reminder: Outreach immunization session starts tomorrow at 08:00. Please prepare vaccine carriers and tally sheets."
+                className="text-xs"
+              />
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <p className="text-[11px] text-muted-foreground">
+                Dispatched in batches of 50 via your configured open-source gateway and logged in Communication Logs.
+              </p>
+              <Button
+                type="button"
+                size="sm"
+                onClick={handleSendBroadcast}
+                disabled={isBroadcasting || !broadcastMessage.trim()}
+                className="gap-1.5"
+              >
+                {isBroadcasting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
+                {isBroadcasting ? "Broadcasting..." : "Send Broadcast SMS"}
+              </Button>
+            </div>
+
+            {broadcastResult && (
+              <div
+                className={`rounded-lg border p-2.5 text-xs ${
+                  broadcastResult.failed === 0
+                    ? "bg-emerald-50 dark:bg-emerald-950/20 border-emerald-200 text-emerald-800 dark:text-emerald-300"
+                    : "bg-amber-50 dark:bg-amber-950/20 border-amber-200 text-amber-900 dark:text-amber-300"
+                }`}
+              >
+                <strong>Broadcast Summary:</strong> {broadcastResult.sent} sent / {broadcastResult.failed} failed (Total: {broadcastResult.total}).
+                {broadcastResult.errors && broadcastResult.errors.length > 0 && (
+                  <div className="mt-1 text-[11px] opacity-90">{broadcastResult.errors.join(" · ")}</div>
+                )}
+              </div>
+            )}
+          </div>
+
           <div className="flex items-end gap-2 mt-2 bg-muted/30 p-3 rounded-lg border border-border/50">
             <div className="space-y-1.5 flex-1">
               <Label className="text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">Test Destination</Label>

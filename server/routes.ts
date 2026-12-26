@@ -39,7 +39,7 @@ import {
 } from "./services/notificationService";
 import { sendSms, sendWhatsApp, sendEmail as sendMessagingEmail } from "./services/messaging";
 import { getWppconnectStatus, startWppconnectSession, closeWppconnectSession } from "./services/wppconnectService";
-import { getAndroidSmsStatus } from "./services/androidSmsService";
+import { getAndroidSmsStatus, sendAndroidSmsBatch, sanitizeAndroidSmsPhone } from "./services/androidSmsService";
 import { dispatchNotification } from "./services/uce";
 import { surveillanceRouter } from "./routes/surveillance";
 import { globalStandardsRouter } from "./routes/globalStandards";
@@ -13539,6 +13539,129 @@ export async function registerRoutes(
       } catch (err: any) {
         console.error("POST /api/me/tenant/test-communication failed:", err);
         res.status(500).json({ message: safeErrorMessage(err, "Unable to test the communication gateway") });
+      }
+    }
+  );
+
+  app.post(
+    "/api/me/tenant/sms/broadcast",
+    isAuthenticated,
+    requireTenant,
+    loadRole,
+    requireAdmin,
+    async (req: any, res) => {
+      try {
+        const tenant = await storage.getTenant(req.tenantId!);
+        const comm = (tenant?.settings as any)?.communication || {};
+        const smsCfg = comm.sms || {};
+        const androidCfg = comm.androidSms || {};
+        const provider = smsCfg.provider || process.env.SMS_PROVIDER || "android_sms";
+        const senderNumber = smsCfg.senderNumber || process.env.MESSAGING_SENDER_NUMBER || "+260963328807";
+
+        const rawMessage = String(req.body?.message || "").trim();
+        if (!rawMessage) {
+          return res.status(400).json({ message: "Broadcast SMS message text is required." });
+        }
+
+        const audience = String(req.body?.audience || "custom");
+        let recipientPhones: string[] = [];
+
+        if (audience === "test_self") {
+          recipientPhones = [sanitizeAndroidSmsPhone(senderNumber, "+260")];
+        } else if (audience === "staff") {
+          const allStaff = await storage.getAllFacilityStaff(req.tenantId!);
+          const allFacilities = await storage.getFacilities(req.tenantId!);
+          const facMap = new Map(allFacilities.map((f: any) => [Number(f.id), f]));
+          const filterProvId = req.body?.provinceId ? Number(req.body.provinceId) : null;
+          const filterDistId = req.body?.districtId ? Number(req.body.districtId) : null;
+          const filterFacId = req.body?.facilityId ? Number(req.body.facilityId) : null;
+
+          recipientPhones = allStaff
+            .filter((s: any) => s.isActive !== false && s.contactPhone)
+            .filter((s: any) => {
+              const fac = facMap.get(Number(s.facilityId));
+              if (filterFacId && Number(s.facilityId) !== filterFacId) return false;
+              if (filterDistId && Number(fac?.districtId) !== filterDistId) return false;
+              if (filterProvId && fac?.provinceId != null && Number(fac.provinceId) !== filterProvId) return false;
+              return true;
+            })
+            .map((s: any) => String(s.contactPhone));
+        } else {
+          const rawList: string[] = Array.isArray(req.body?.recipients)
+            ? req.body.recipients
+            : String(req.body?.recipients || "")
+                .split(/[\n,;]+/)
+                .map((s) => s.trim())
+                .filter(Boolean);
+          recipientPhones = rawList;
+        }
+
+        const normalizedRecipients = Array.from(
+          new Set(
+            recipientPhones
+              .map((p) => sanitizeAndroidSmsPhone(p, "+260"))
+              .filter((p) => p.length >= 8),
+          ),
+        ).slice(0, 500);
+
+        if (normalizedRecipients.length === 0) {
+          return res.status(400).json({ message: "No valid recipient phone numbers found for this broadcast." });
+        }
+
+        let sent = 0;
+        let failed = 0;
+        const errors: string[] = [];
+
+        if (provider === "android_sms") {
+          const batchRes = await sendAndroidSmsBatch(normalizedRecipients, rawMessage, {
+            serverUrl: req.body?.serverUrl || androidCfg.serverUrl || smsCfg.serverUrl,
+            username: req.body?.username || androidCfg.username || smsCfg.username,
+            password: req.body?.password || androidCfg.password || smsCfg.password,
+          });
+          sent = batchRes.sent;
+          failed = batchRes.failed;
+          errors.push(...batchRes.errors);
+        } else {
+          for (const phone of normalizedRecipients) {
+            const r = await sendSms({
+              to: phone,
+              message: rawMessage,
+              config: { ...smsCfg, provider, senderNumber },
+            });
+            if (r.success) sent++;
+            else {
+              failed++;
+              if (r.error) errors.push(`${phone}: ${r.error}`);
+            }
+          }
+        }
+
+        try {
+          await db.insert(communicationLogs).values({
+            tenantId: req.tenantId!,
+            channel: "sms",
+            recipient: `${normalizedRecipients.length} recipient(s) [${audience}]`,
+            subject: "SMS Broadcast",
+            content: rawMessage.slice(0, 500),
+            status: failed === 0 ? "sent" : sent > 0 ? "partial" : "failed",
+            errorMessage: errors.length > 0 ? errors.slice(0, 3).join(" | ").slice(0, 400) : null,
+          } as any);
+        } catch (logErr) {
+          console.warn("[SMS Broadcast] Failed to write communication log:", logErr);
+        }
+
+        return res.json({
+          success: sent > 0 && failed === 0,
+          provider,
+          senderNumber,
+          total: normalizedRecipients.length,
+          sent,
+          failed,
+          errors: errors.slice(0, 5),
+        });
+      } catch (err: any) {
+        console.error("POST /api/me/tenant/sms/broadcast failed:", err);
+        return res.status(500).json({ message: safeErrorMessage(err, "Failed to dispatch SMS broadcast") });
       }
     }
   );
