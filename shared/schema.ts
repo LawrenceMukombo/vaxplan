@@ -4334,3 +4334,55 @@ export const dqaAssessments = pgTable("dqa_assessments", {
 export type AefiReport = typeof aefiReports.$inferSelect;
 export type ColdChainTemperatureLog = typeof coldChainTemperatureLogs.$inferSelect;
 export type DqaAssessment = typeof dqaAssessments.$inferSelect;
+
+// ============================================================================
+// SIA CAMPAIGN READINESS & WHO LQAS / RCA PERSISTENCE
+// ============================================================================
+
+export const siaReadinessAssessments = pgTable("sia_readiness_assessments", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  districtId: integer("district_id").references(() => districts.id, { onDelete: "set null" }),
+  campaignName: varchar("campaign_name", { length: 200 }).notNull(),
+  targetAntigen: varchar("target_antigen", { length: 80 }).notNull(),
+  campaignStartDate: timestamp("campaign_start_date"),
+  weekBeforeCampaign: integer("week_before_campaign").notNull().default(4),
+  overallScorePercent: decimal("overall_score_percent", { precision: 5, scale: 2 }).notNull().default("0"),
+  readinessStatus: varchar("readiness_status", { length: 30 }).notNull().default("in_progress"), // ready | at_risk | critical | in_progress
+  checklistScores: jsonb("checklist_scores").$type<Record<string, number>>().default({}).notNull(),
+  bottlenecks: text("bottlenecks"),
+  correctiveActions: text("corrective_actions"),
+  assessedByUserId: varchar("assessed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  assessedAt: timestamp("assessed_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+  updatedAt: timestamp("updated_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_sia_readiness_tenant_district").on(table.tenantId, table.districtId, table.assessedAt),
+]);
+
+export const siaLqasLots = pgTable("sia_lqas_lots", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  tenantId: varchar("tenant_id").notNull().references(() => tenants.id, { onDelete: "cascade" }),
+  districtId: integer("district_id").references(() => districts.id, { onDelete: "set null" }),
+  campaignName: varchar("campaign_name", { length: 200 }).notNull(),
+  lotName: varchar("lot_name", { length: 160 }).notNull(),
+  assessmentType: varchar("assessment_type", { length: 20 }).notNull().default("lqas"), // lqas | rca
+  clustersSampled: integer("clusters_sampled").notNull().default(6),
+  childrenSampled: integer("children_sampled").notNull().default(60),
+  childrenVaccinated: integer("children_vaccinated").notNull().default(0),
+  childrenUnvaccinated: integer("children_unvaccinated").notNull().default(0),
+  decisionThresholdMaxUnvaccinated: integer("decision_threshold_max_unvaccinated").notNull().default(3),
+  passStatus: varchar("pass_status", { length: 30 }).notNull().default("pass"), // pass | intermediate | fail
+  mopUpRequired: boolean("mop_up_required").notNull().default(false),
+  coveragePercent: decimal("coverage_percent", { precision: 5, scale: 2 }).notNull().default("0"),
+  topMissedReasons: jsonb("top_missed_reasons").$type<string[]>().default([]).notNull(),
+  supervisorNotes: text("supervisor_notes"),
+  assessedByUserId: varchar("assessed_by_user_id").references(() => users.id, { onDelete: "set null" }),
+  assessedAt: timestamp("assessed_at").defaultNow().notNull(),
+  createdAt: timestamp("created_at").defaultNow().notNull(),
+}, (table) => [
+  index("idx_sia_lqas_tenant_district").on(table.tenantId, table.districtId, table.assessedAt),
+]);
+
+export type SiaReadinessAssessment = typeof siaReadinessAssessments.$inferSelect;
+export type SiaLqasLot = typeof siaLqasLots.$inferSelect;

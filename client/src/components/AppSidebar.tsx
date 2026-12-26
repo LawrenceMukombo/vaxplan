@@ -226,6 +226,7 @@ const surveillanceNavItems: NavItem[] = [
   { title: "VPD Risk Assessment", path: "/risk-assessments", icon: Activity, moduleKey: "riskAssessment" },
   { title: "Surveillance", path: "/surveillance", icon: ShieldCheck, moduleKey: "surveillance" },
   { title: "AEFI & WHO Standards", path: "/global-standards", icon: ShieldCheck, moduleKey: "surveillance" },
+  { title: "GIS Spatial Intelligence", path: "/gis-intelligence", icon: Map, moduleKey: "map" },
   { title: "Supervision Tools", path: "/supervision-tools", icon: ClipboardCheck, moduleKey: "supervisionTools" },
   { title: "Supportive Supervision", path: "/supervision", icon: ClipboardList, moduleKey: "supervision" },
   { title: "Research Module", path: "/research", icon: BookOpen, moduleKey: "research" },

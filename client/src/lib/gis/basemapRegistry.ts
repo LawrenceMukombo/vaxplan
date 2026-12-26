@@ -60,12 +60,11 @@ const TILE_SERVICE_HOST = (typeof import.meta !== "undefined" && import.meta.env
   ? import.meta.env.VITE_TILE_SERVICE_HOST
   : "";
 
-// User-provided official CARTO Basemaps API key
-const DEFAULT_CARTO_API_KEY = "cb1_2wxx_1_19a2e48a7de2e23331436131";
-
-export const CARTO_API_KEY = (typeof import.meta !== "undefined" && import.meta.env?.VITE_CARTO_API_KEY)
-  ? import.meta.env.VITE_CARTO_API_KEY
-  : DEFAULT_CARTO_API_KEY;
+// CARTO API key must be supplied via authorized environment configuration (never hard-coded in source)
+export const CARTO_API_KEY =
+  typeof import.meta !== "undefined" && import.meta.env?.VITE_CARTO_API_KEY
+    ? String(import.meta.env.VITE_CARTO_API_KEY).trim()
+    : "";
 
 export const HAS_CARTO_KEY = Boolean(CARTO_API_KEY);
 

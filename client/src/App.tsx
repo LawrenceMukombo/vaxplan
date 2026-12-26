@@ -108,6 +108,7 @@ const VgieRecommendations = lazy(() => import("@/pages/vgie/Recommendations"));
 const VgieAlerts = lazy(() => import("@/pages/vgie/Alerts"));
 const StandardsAlignment = lazy(() => import("@/pages/StandardsAlignment"));
 const GlobalStandardsHub = lazy(() => import("@/pages/GlobalStandardsHub"));
+const GisIntelligence = lazy(() => import("@/pages/GisIntelligence"));
 const DropoutRates = lazy(() => import("@/pages/DropoutRates"));
 const ZeroDoseVillages = lazy(() => import("@/pages/ZeroDoseVillages"));
 const ReconcileUnmappedVaccines = lazy(() => import("@/pages/ReconcileUnmappedVaccines"));
@@ -482,6 +483,7 @@ function AuthenticatedRouter({ user }: { user: User }) {
       <Route path="/aefi">{() => <GlobalStandardsHub defaultTab="aefi" />}</Route>
       <Route path="/cold-chain/temperatures">{() => <GlobalStandardsHub defaultTab="cold-chain" />}</Route>
       <Route path="/dqa">{() => <GlobalStandardsHub defaultTab="dqa" />}</Route>
+      <Route path="/gis-intelligence" component={GisIntelligence} />
       <Route path="/national-plan" component={AnnualNationalPlan} />
       <Route path="/data-sources" component={DataSources} />
       <Route path="/field-teams">

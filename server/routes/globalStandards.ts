@@ -7,7 +7,10 @@ import {
   coldChainEquipment,
   coldChainTemperatureLogs,
   dqaAssessments,
+  siaReadinessAssessments,
+  siaLqasLots,
 } from "@shared/schema";
+import { evaluateWhoLqasLot } from "@shared/seasonalAccessibility";
 import { isAuthenticated } from "../auth";
 import { requireTenant } from "../auth/tenantResolver";
 import { requireDbUser } from "../auth/loadDbUser";
@@ -370,6 +373,146 @@ globalStandardsRouter.post(
         return res.status(400).json({ message: "Invalid DQA assessment payload", errors: err.errors });
       }
       res.status(500).json({ message: safeErrorMessage(err, "Failed to record DQA assessment") });
+    }
+  },
+);
+
+// ─── SIA Campaign Readiness Persistence ──────────────────────────────────────
+
+const createSiaReadinessSchema = z.object({
+  districtId: z.number().int().positive().optional().nullable(),
+  campaignName: z.string().min(2).max(200),
+  targetAntigen: z.string().min(1).max(80),
+  campaignStartDate: z.string().optional().nullable(),
+  weekBeforeCampaign: z.number().int().min(0).max(52).default(4),
+  overallScorePercent: z.number().min(0).max(100),
+  checklistScores: z.record(z.number()).default({}),
+  bottlenecks: z.string().max(4000).optional().nullable(),
+  correctiveActions: z.string().max(4000).optional().nullable(),
+});
+
+globalStandardsRouter.get("/sia/readiness", ...auth, async (req: any, res) => {
+  try {
+    const rows = await db
+      .select()
+      .from(siaReadinessAssessments)
+      .where(eq(siaReadinessAssessments.tenantId, req.tenantId))
+      .orderBy(desc(siaReadinessAssessments.assessedAt))
+      .limit(200);
+    res.json(rows);
+  } catch (err: any) {
+    res.status(500).json({ message: safeErrorMessage(err, "Failed to load SIA readiness assessments") });
+  }
+});
+
+globalStandardsRouter.post(
+  "/sia/readiness",
+  ...auth,
+  requireAnyPermission(["microplans:edit", "microplans:create", "supervision:manage", "admin:all"]),
+  async (req: any, res) => {
+    try {
+      const parsed = createSiaReadinessSchema.parse(req.body);
+      const readinessStatus =
+        parsed.overallScorePercent >= 80
+          ? "ready"
+          : parsed.overallScorePercent >= 60
+            ? "at_risk"
+            : "critical";
+      const [created] = await db
+        .insert(siaReadinessAssessments)
+        .values({
+          tenantId: req.tenantId,
+          districtId: parsed.districtId ?? null,
+          campaignName: parsed.campaignName,
+          targetAntigen: parsed.targetAntigen,
+          campaignStartDate: parsed.campaignStartDate ? new Date(parsed.campaignStartDate) : null,
+          weekBeforeCampaign: parsed.weekBeforeCampaign,
+          overallScorePercent: parsed.overallScorePercent.toFixed(2),
+          readinessStatus,
+          checklistScores: parsed.checklistScores,
+          bottlenecks: parsed.bottlenecks ?? null,
+          correctiveActions: parsed.correctiveActions ?? null,
+          assessedByUserId: req.dbUser?.id ?? null,
+        })
+        .returning();
+      res.status(201).json(created);
+    } catch (err: any) {
+      if (err?.name === "ZodError") {
+        return res.status(400).json({ message: "Invalid SIA readiness payload", errors: err.errors });
+      }
+      res.status(500).json({ message: safeErrorMessage(err, "Failed to save SIA readiness assessment") });
+    }
+  },
+);
+
+// ─── WHO LQAS & RCA Campaign Verification ────────────────────────────────────
+
+const createLqasSchema = z.object({
+  districtId: z.number().int().positive().optional().nullable(),
+  campaignName: z.string().min(2).max(200),
+  lotName: z.string().min(1).max(160),
+  assessmentType: z.enum(["lqas", "rca"]).default("lqas"),
+  clustersSampled: z.number().int().min(1).max(50).default(6),
+  childrenSampled: z.number().int().min(1).max(500).default(60),
+  childrenVaccinated: z.number().int().min(0),
+  decisionThresholdMaxUnvaccinated: z.number().int().min(0).max(50).default(3),
+  topMissedReasons: z.array(z.string().max(120)).default([]),
+  supervisorNotes: z.string().max(4000).optional().nullable(),
+});
+
+globalStandardsRouter.get("/sia/lqas", ...auth, async (req: any, res) => {
+  try {
+    const rows = await db
+      .select()
+      .from(siaLqasLots)
+      .where(eq(siaLqasLots.tenantId, req.tenantId))
+      .orderBy(desc(siaLqasLots.assessedAt))
+      .limit(200);
+    res.json(rows);
+  } catch (err: any) {
+    res.status(500).json({ message: safeErrorMessage(err, "Failed to load WHO LQAS lots") });
+  }
+});
+
+globalStandardsRouter.post(
+  "/sia/lqas",
+  ...auth,
+  requireAnyPermission(["supervision:manage", "supervision:create", "microplans:edit", "admin:all"]),
+  async (req: any, res) => {
+    try {
+      const parsed = createLqasSchema.parse(req.body);
+      const evaluation = evaluateWhoLqasLot({
+        childrenSampled: parsed.childrenSampled,
+        childrenVaccinated: parsed.childrenVaccinated,
+        decisionThresholdMaxUnvaccinated: parsed.decisionThresholdMaxUnvaccinated,
+      });
+      const [created] = await db
+        .insert(siaLqasLots)
+        .values({
+          tenantId: req.tenantId,
+          districtId: parsed.districtId ?? null,
+          campaignName: parsed.campaignName,
+          lotName: parsed.lotName,
+          assessmentType: parsed.assessmentType,
+          clustersSampled: parsed.clustersSampled,
+          childrenSampled: parsed.childrenSampled,
+          childrenVaccinated: parsed.childrenVaccinated,
+          childrenUnvaccinated: evaluation.childrenUnvaccinated,
+          decisionThresholdMaxUnvaccinated: parsed.decisionThresholdMaxUnvaccinated,
+          passStatus: evaluation.passStatus,
+          mopUpRequired: evaluation.mopUpRequired,
+          coveragePercent: evaluation.coveragePercent.toFixed(2),
+          topMissedReasons: parsed.topMissedReasons,
+          supervisorNotes: parsed.supervisorNotes ?? null,
+          assessedByUserId: req.dbUser?.id ?? null,
+        })
+        .returning();
+      res.status(201).json(created);
+    } catch (err: any) {
+      if (err?.name === "ZodError") {
+        return res.status(400).json({ message: "Invalid LQAS lot payload", errors: err.errors });
+      }
+      res.status(500).json({ message: safeErrorMessage(err, "Failed to record WHO LQAS lot") });
     }
   },
 );

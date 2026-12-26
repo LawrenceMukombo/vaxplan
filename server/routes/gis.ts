@@ -1,11 +1,21 @@
 import { Router } from "express";
+import { z } from "zod";
 import { pool } from "../db";
 import { safeErrorMessage } from "../errorUtils";
+import { isAuthenticated } from "../auth";
+import { requireTenant } from "../auth/tenantResolver";
+import {
+  autoDelineateDistrictCatchments,
+  computeDistrictOutreachOptimization,
+  evaluateDistrictSeasonalAccessibility,
+  generateMvtTile,
+} from "../services/gisIntelligenceService";
 
 export const gisRouter = Router();
 
 function setCacheHeaders(res: any, seconds: number) {
-  res.setHeader("Cache-Control", `public, max-age=${seconds}, stale-while-revalidate=${seconds * 2}`);
+  res.setHeader("Cache-Control", `private, max-age=${seconds}, stale-while-revalidate=${seconds * 2}`);
+  res.setHeader("Vary", "Cookie, x-tenant-id");
 }
 
 // GET /api/gis/location-intelligence
@@ -134,6 +144,76 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
   } catch (err: any) {
     console.error("[GIS Intelligence API]", err);
     res.status(500).json({ message: safeErrorMessage(err, "Failed to load GIS intelligence data") });
+  }
+});
+
+// POST /api/gis/catchments/auto-delineate — 1-click PostGIS Voronoi catchments clipped to district boundary
+gisRouter.post("/catchments/auto-delineate", isAuthenticated, requireTenant, async (req: any, res) => {
+  try {
+    const schema = z.object({ districtId: z.number().int().positive() });
+    const { districtId } = schema.parse(req.body);
+    const geojson = await autoDelineateDistrictCatchments(req.tenantId, districtId);
+    res.json({ success: true, data: geojson });
+  } catch (err: any) {
+    if (err?.name === "ZodError") return res.status(400).json({ message: "Valid districtId required", errors: err.errors });
+    res.status(500).json({ message: safeErrorMessage(err, "Failed to auto-delineate catchments") });
+  }
+});
+
+// POST /api/gis/outreach/optimize — Zero-dose weighted optimal outreach site placement
+gisRouter.post("/outreach/optimize", isAuthenticated, requireTenant, async (req: any, res) => {
+  try {
+    const schema = z.object({
+      districtId: z.number().int().positive(),
+      maxSites: z.number().int().min(1).max(25).default(5),
+      minDistanceKm: z.number().min(1).max(50).default(5),
+    });
+    const { districtId, maxSites, minDistanceKm } = schema.parse(req.body);
+    const result = await computeDistrictOutreachOptimization(req.tenantId, districtId, maxSites, minDistanceKm);
+    res.json({ success: true, data: result });
+  } catch (err: any) {
+    if (err?.name === "ZodError") return res.status(400).json({ message: "Invalid optimization parameters", errors: err.errors });
+    res.status(500).json({ message: safeErrorMessage(err, "Failed to compute optimal outreach placements") });
+  }
+});
+
+// POST /api/gis/accessibility/seasonal — Multi-modal dry vs. rainy travel-time & cut-off analysis
+gisRouter.post("/accessibility/seasonal", isAuthenticated, requireTenant, async (req: any, res) => {
+  try {
+    const schema = z.object({
+      districtId: z.number().int().positive(),
+      transportMode: z.enum(["walking", "bicycle", "motorbike", "vehicle_4x4"]).default("walking"),
+      terrainBarrier: z.enum(["flat", "hilly", "mountainous", "river_crossing", "floodplain"]).default("flat"),
+    });
+    const { districtId, transportMode, terrainBarrier } = schema.parse(req.body);
+    const result = await evaluateDistrictSeasonalAccessibility(req.tenantId, districtId, transportMode, terrainBarrier);
+    res.json({ success: true, data: result });
+  } catch (err: any) {
+    if (err?.name === "ZodError") return res.status(400).json({ message: "Invalid accessibility parameters", errors: err.errors });
+    res.status(500).json({ message: safeErrorMessage(err, "Failed to evaluate seasonal accessibility") });
+  }
+});
+
+// GET /api/gis/tiles/:layer/:z/:x/:y.mvt — Tenant-scoped PostGIS Mapbox Vector Tiles (60 FPS)
+gisRouter.get("/tiles/:layer/:z/:x/:y.mvt", isAuthenticated, requireTenant, async (req: any, res) => {
+  try {
+    const layer = req.params.layer;
+    if (layer !== "villages" && layer !== "facilities") {
+      return res.status(400).json({ message: "Unsupported MVT layer (expected villages or facilities)" });
+    }
+    const z = parseInt(req.params.z, 10);
+    const x = parseInt(req.params.x, 10);
+    const y = parseInt(req.params.y, 10);
+    if (isNaN(z) || isNaN(x) || isNaN(y) || z < 0 || z > 20 || x < 0 || y < 0) {
+      return res.status(400).json({ message: "Invalid tile coordinates" });
+    }
+    const mvt = await generateMvtTile(req.tenantId, layer, z, x, y);
+    res.setHeader("Content-Type", "application/vnd.mapbox-vector-tile");
+    res.setHeader("Cache-Control", "private, max-age=300");
+    res.setHeader("Vary", "Cookie, x-tenant-id");
+    res.status(mvt.length > 0 ? 200 : 204).send(mvt);
+  } catch (err: any) {
+    res.status(500).json({ message: safeErrorMessage(err, "Failed to generate vector tile") });
   }
 });
 
