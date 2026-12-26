@@ -1,3 +1,4 @@
+import { useState, useEffect } from "react";
 import { TileLayer } from "react-leaflet";
 import { Map, Sun, Compass, Satellite, Mountain, Globe, Moon, Layers } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -6,6 +7,8 @@ import {
   BASEMAP_REGISTRY,
   getBasemapProvider,
   getEnabledBasemapProviders,
+  getCartoKeyVersion,
+  onCartoKeyChange,
   type BasemapProvider,
 } from "@/lib/gis/basemapRegistry";
 import { Button } from "@/components/ui/button";
@@ -85,12 +88,15 @@ export const BASEMAP_ITEMS = getEnabledBasemapProviders().map((p) => ({
 
 /**
  * Renders the active Leaflet tile layer based on the selected basemap.
+ * Automatically remounts if a runtime CARTO API key is loaded or updated in Settings.
  */
 export function BasemapTileLayer({ basemap }: { basemap: Basemap }) {
+  const [keyVer, setKeyVer] = useState(() => getCartoKeyVersion());
+  useEffect(() => onCartoKeyChange(() => setKeyVer(getCartoKeyVersion())), []);
   const provider = getBasemapProvider(basemap);
   return (
     <TileLayer
-      key={provider.id}
+      key={`${provider.id}-${keyVer}`}
       attribution={provider.attribution}
       url={provider.tileUrl}
       maxNativeZoom={provider.maxNativeZoom}

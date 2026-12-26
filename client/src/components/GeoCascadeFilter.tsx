@@ -116,7 +116,11 @@ export function GeoCascadeFilter({
   const isGisSpecialist = userRole === "gis_specialist" || (Array.isArray(user?.roles) && user.roles.includes("gis_specialist"));
   const hasAdminBypass = isPlatformAdmin || isNationalAdmin || isGisSpecialist;
 
-  const isFacilityUser = !hasAdminBypass && (userRole === "facility_clerk" || userRole === "facility_in_charge" || (Array.isArray(user?.roles) && (user.roles.includes("facility_clerk") || user.roles.includes("facility_in_charge"))));
+  const facilityRoles = ["facility_clerk", "facility_in_charge", "chw", "health_worker", "vaccinator", "nurse", "facility_staff"];
+  const isFacilityUser =
+    !hasAdminBypass &&
+    (facilityRoles.includes(String(userRole || "")) ||
+      (Array.isArray(user?.roles) && user.roles.some((r) => facilityRoles.includes(String(r)))));
   const isDistrictUser = !hasAdminBypass && (userRole === "district_manager" || (Array.isArray(user?.roles) && user.roles.includes("district_manager")));
   const isProvinceUser = !hasAdminBypass && (userRole === "provincial_coordinator" || (Array.isArray(user?.roles) && user.roles.includes("provincial_coordinator")));
 
@@ -546,6 +550,12 @@ export function GeoCascadeFilter({
     })),
   ], [filteredVillages, villageLabel]);
 
+  // Cascade filter lists (Province → District → Facility) are ONLY for users above the Health Facility level.
+  // Facility-level / CHW users are already locked to their assigned facility; hide above-HF selectors.
+  if (isFacilityUser && !showCommunity && !showVillage) {
+    return null;
+  }
+
   return (
     <div
       className={`flex flex-wrap items-end gap-3 w-full ${className ?? ""}`}
@@ -556,7 +566,7 @@ export function GeoCascadeFilter({
         Filter by location
       </div>
 
-      {showRegion && (
+      {!isFacilityUser && showRegion && (
         <div className="w-full sm:w-auto flex-1 min-w-[170px] max-w-full sm:max-w-[260px]">
           <label className="text-xs font-medium text-muted-foreground mb-1 block">
             {regionLabel}
@@ -572,7 +582,8 @@ export function GeoCascadeFilter({
         </div>
       )}
 
-      {/* Province — top of cascade (Level 1) */}
+      {/* Province — top of cascade (Level 1, above-HF users only) */}
+      {!isFacilityUser && (
       <div className="w-full sm:w-auto flex-1 min-w-[170px] max-w-full sm:max-w-[240px]">
         <label className={`text-xs font-medium mb-1 flex items-center justify-between ${provinceLocked ? "text-muted-foreground/50" : "text-muted-foreground"}`}>
           <span className="flex items-center gap-1">
@@ -591,9 +602,10 @@ export function GeoCascadeFilter({
           sortAlphabetical={false}
         />
       </div>
+      )}
 
-      {/* District — Level 2 */}
-      {usesDistrictLevel && (
+      {/* District — Level 2 (above-HF users only) */}
+      {!isFacilityUser && usesDistrictLevel && (
         <div className="w-full sm:w-auto flex-1 min-w-[170px] max-w-full sm:max-w-[240px]">
           <label className={`text-xs font-medium mb-1 flex items-center justify-between ${districtLocked ? "text-muted-foreground/50" : "text-muted-foreground"}`}>
             <span className="flex items-center gap-1">
@@ -618,8 +630,8 @@ export function GeoCascadeFilter({
         </div>
       )}
 
-      {/* Facility — Level 3 */}
-      {showFacility && (
+      {/* Facility — Level 3 (above-HF users only) */}
+      {!isFacilityUser && showFacility && (
         <div className="w-full sm:w-auto flex-1 min-w-[180px] max-w-full sm:max-w-[260px]">
           <label className={`text-xs font-medium mb-1 flex items-center justify-between ${facilityLocked ? "text-muted-foreground/50" : "text-muted-foreground"}`}>
             <span className="flex items-center gap-1">

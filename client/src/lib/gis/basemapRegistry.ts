@@ -67,9 +67,27 @@ const ENV_CARTO_API_KEY =
     : "";
 
 let runtimeCartoKey = "";
+let cartoKeyVersion = 0;
+const cartoKeyListeners = new Set<() => void>();
 
 export function setRuntimeCartoApiKey(key: string | null | undefined): void {
-  runtimeCartoKey = key ? String(key).trim() : "";
+  const next = key ? String(key).trim() : "";
+  if (next !== runtimeCartoKey) {
+    runtimeCartoKey = next;
+    cartoKeyVersion += 1;
+    cartoKeyListeners.forEach((fn) => fn());
+  }
+}
+
+export function onCartoKeyChange(listener: () => void): () => void {
+  cartoKeyListeners.add(listener);
+  return () => {
+    cartoKeyListeners.delete(listener);
+  };
+}
+
+export function getCartoKeyVersion(): number {
+  return cartoKeyVersion;
 }
 
 export function getActiveCartoApiKey(): string {
@@ -287,26 +305,62 @@ export const LEGACY_BASEMAP_ALIAS_MAP: Record<string, string> = {
   humanitarian: "humanitarian",
 };
 
+function applyDynamicCartoKey(provider: BasemapProvider): BasemapProvider {
+  const activeKey = getActiveCartoApiKey();
+  if (provider.provider === "carto") {
+    const baseUrl = provider.tileUrl.split("?")[0];
+    if (activeKey) {
+      return {
+        ...provider,
+        tileUrl: `${baseUrl}?api_key=${encodeURIComponent(activeKey)}`,
+      };
+    }
+    return {
+      ...provider,
+      tileUrl: baseUrl,
+    };
+  }
+  if (provider.id === "vaxplan_light" && activeKey) {
+    return {
+      ...provider,
+      tileUrl: `https://{s}.basemaps.cartocdn.com/light_all/{z}/{x}/{y}{r}.png?api_key=${encodeURIComponent(activeKey)}`,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    };
+  }
+  if (provider.id === "vaxplan_dark" && activeKey) {
+    return {
+      ...provider,
+      tileUrl: `https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png?api_key=${encodeURIComponent(activeKey)}`,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors &copy; <a href="https://carto.com/attributions">CARTO</a>',
+    };
+  }
+  return provider;
+}
+
 /**
  * Resolves a basemap key (whether modern or legacy alias) to its canonical BasemapProvider.
- * Falls back safely to VaxPlan Light or OpenStreetMap.
+ * Dynamically attaches any runtime-configured CARTO API key without hard-coding secrets.
  */
 export function getBasemapProvider(key: string): BasemapProvider {
   if (BASEMAP_REGISTRY[key]) {
-    return BASEMAP_REGISTRY[key];
+    return applyDynamicCartoKey(BASEMAP_REGISTRY[key]);
   }
   const aliasedKey = LEGACY_BASEMAP_ALIAS_MAP[key];
   if (aliasedKey && BASEMAP_REGISTRY[aliasedKey]) {
-    return BASEMAP_REGISTRY[aliasedKey];
+    return applyDynamicCartoKey(BASEMAP_REGISTRY[aliasedKey]);
   }
-  return BASEMAP_REGISTRY.vaxplan_light || BASEMAP_REGISTRY.openstreetmap;
+  return applyDynamicCartoKey(BASEMAP_REGISTRY.vaxplan_light || BASEMAP_REGISTRY.openstreetmap);
 }
 
 /**
  * Returns all active, enabled basemap providers suitable for presentation in UI switchers.
  */
 export function getEnabledBasemapProviders(): BasemapProvider[] {
-  return Object.values(BASEMAP_REGISTRY).filter((provider) => provider.enabled);
+  return Object.values(BASEMAP_REGISTRY)
+    .filter((provider) => provider.enabled)
+    .map(applyDynamicCartoKey);
 }
 
 /**
@@ -314,6 +368,6 @@ export function getEnabledBasemapProviders(): BasemapProvider[] {
  */
 export function isBasemapMissingApiKey(provider: BasemapProvider): boolean {
   if (!provider.requiresApiKey) return false;
-  if (provider.provider === "carto" && !HAS_CARTO_KEY) return true;
+  if (provider.provider === "carto" && !getActiveCartoApiKey()) return true;
   return false;
 }

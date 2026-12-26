@@ -43,6 +43,43 @@ export default function GlobalStandardsHub({ defaultTab = "aefi" }: GlobalStanda
   // Shared reference lookups
   const { data: facilities = [] } = useQuery<any[]>({ queryKey: ["/api/facilities"] });
   const { data: equipment = [] } = useQuery<any[]>({ queryKey: ["/api/cold-chain"] });
+  const { data: scheduleAntigens = [] } = useQuery<any[]>({ queryKey: ["/api/immunization-schedule"] });
+
+  const suspectVaccineOptions = useMemo(() => {
+    const defaults = [
+      "BCG",
+      "OPV (bOPV / nOPV2)",
+      "IPV",
+      "Penta (DTP-HepB-Hib)",
+      "PCV (Pneumococcal)",
+      "Rotavirus",
+      "MR (Measles-Rubella)",
+      "Measles (MCV)",
+      "Yellow Fever",
+      "HPV",
+      "Td (Tetanus-Diphtheria)",
+      "Malaria (RTS,S / R21)",
+      "MenA (Meningococcal A)",
+      "Typhoid (TCV)",
+      "Cholera (OCV)",
+      "Hepatitis B (Birth Dose)",
+      "COVID-19",
+      "Other",
+    ];
+    const fromSchedule = Array.isArray(scheduleAntigens)
+      ? scheduleAntigens
+          .map((item: any) => String(item?.vaccineName || item?.antigen || item?.name || "").trim())
+          .filter(Boolean)
+      : [];
+    return Array.from(new Set([...fromSchedule, ...defaults]));
+  }, [scheduleAntigens]);
+
+  const scopedFacilities = useMemo(() => {
+    if (geoFacilityId) return facilities.filter((f) => Number(f.id) === geoFacilityId);
+    if (geoDistrictId) return facilities.filter((f) => Number(f.districtId) === geoDistrictId);
+    if (geoProvinceId) return facilities.filter((f) => Number(f.provinceId) === geoProvinceId);
+    return facilities;
+  }, [facilities, geoProvinceId, geoDistrictId, geoFacilityId]);
 
   // Phase 3 live queries
   const { data: aefiList = [], isLoading: aefiLoading } = useQuery<any[]>({ queryKey: ["/api/aefi"] });
@@ -59,7 +96,7 @@ export default function GlobalStandardsHub({ defaultTab = "aefi" }: GlobalStanda
 
   // ─── AEFI Form State ───────────────────────────────────────────────────────
   const [aefiFacilityId, setAefiFacilityId] = useState("");
-  const [aefiVaccine, setAefiVaccine] = useState("Penta");
+  const [aefiVaccine, setAefiVaccine] = useState("Penta (DTP-HepB-Hib)");
   const [aefiBatch, setAefiBatch] = useState("");
   const [aefiOnset, setAefiOnset] = useState(() => new Date().toISOString().slice(0, 10));
   const [aefiSerious, setAefiSerious] = useState(false);
@@ -276,8 +313,8 @@ export default function GlobalStandardsHub({ defaultTab = "aefi" }: GlobalStanda
                 <Label htmlFor="aefi-facility">Health Facility</Label>
                 <Select value={aefiFacilityId} onValueChange={setAefiFacilityId}>
                   <SelectTrigger id="aefi-facility"><SelectValue placeholder="Select facility" /></SelectTrigger>
-                  <SelectContent>
-                    {facilities.slice(0, 200).map((f) => (
+                  <SelectContent searchPlaceholder="Search health facility...">
+                    {scopedFacilities.slice(0, 500).map((f) => (
                       <SelectItem key={f.id} value={String(f.id)}>{f.name}</SelectItem>
                     ))}
                   </SelectContent>
@@ -285,7 +322,14 @@ export default function GlobalStandardsHub({ defaultTab = "aefi" }: GlobalStanda
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="aefi-vaccine">Suspect Vaccine</Label>
-                <Input id="aefi-vaccine" value={aefiVaccine} onChange={(e) => setAefiVaccine(e.target.value)} />
+                <Select value={aefiVaccine} onValueChange={setAefiVaccine}>
+                  <SelectTrigger id="aefi-vaccine"><SelectValue placeholder="Select suspect vaccine" /></SelectTrigger>
+                  <SelectContent searchPlaceholder="Search vaccine...">
+                    {suspectVaccineOptions.map((v) => (
+                      <SelectItem key={v} value={v}>{v}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="aefi-batch">Batch / Lot Number</Label>

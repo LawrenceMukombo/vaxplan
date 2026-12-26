@@ -930,6 +930,7 @@ export default function Landing() {
 
           <div className="flex items-center gap-3">
             <ThemeToggle />
+            <a href="/rollout-calculator" className="text-sm font-medium hover:underline text-emerald-700 dark:text-emerald-400 hidden md:inline-block">Rollout Calculator</a>
             <a href={researchUrl} className="text-sm font-medium hover:underline text-muted-foreground hidden lg:inline-block">Research</a>
             <a href={docsUrl} className="text-sm font-medium hover:underline text-muted-foreground hidden lg:inline-block">Docs</a>
             <Button variant="ghost" size="sm" onClick={() => setDemoDialogOpen(true)} className="text-primary font-medium hover:text-primary">
@@ -946,107 +947,174 @@ export default function Landing() {
       </header>
 
       <main>
-        {/* Hero Section */}
-        <section className="relative overflow-hidden py-24 md:py-32">
-          {/* Health-themed background motif */}
-          <div className="pointer-events-none absolute inset-0 -z-10 opacity-[0.06] dark:opacity-[0.08]">
-            <div className="absolute top-10 left-[8%] -rotate-12">
-              <Syringe className="h-32 w-32" />
-            </div>
-            <div className="absolute top-1/3 right-[10%] rotate-12">
-              <Stethoscope className="h-40 w-40" />
-            </div>
-            <div className="absolute bottom-10 left-[20%]">
-              <HeartPulse className="h-28 w-28" />
-            </div>
-            <div className="absolute bottom-20 right-[20%] -rotate-6">
-              <Activity className="h-32 w-32" />
-            </div>
-          </div>
+        {/* Editorial Hero Section with Real-World Immunization Photography */}
+        <section className="relative overflow-hidden py-14 md:py-20 bg-gradient-to-b from-primary/[0.06] via-background to-background">
+          <div className="container mx-auto px-4 max-w-7xl">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-12 items-center">
+              {/* Left Column: Mission Copy & CTAs */}
+              <div className="lg:col-span-6 space-y-6 text-left">
+                <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold tracking-wide uppercase">
+                  <HeartPulse className="h-3.5 w-3.5" />
+                  Last-Mile Immunization &amp; Primary Health Microplanning
+                </div>
 
-          <div className="container mx-auto px-4 max-w-6xl text-center">
-            <p className="text-sm uppercase tracking-widest text-primary font-semibold mb-4">
-              Intelligent Microplanning for Last-Mile Immunisation Delivery
-            </p>
+                <h1 className="text-4xl md:text-5xl lg:text-[3.4rem] font-extrabold tracking-tight leading-[1.08] text-foreground">
+                  Reach every child.{" "}
+                  <span className="text-primary">Protect every community.</span>
+                </h1>
 
-            <h1 className="text-4xl md:text-5xl lg:text-6xl font-bold tracking-tight leading-tight">
-              Reach every child. <span className="text-primary">Plan every session.</span>
-            </h1>
+                <p className="text-base md:text-lg text-muted-foreground leading-relaxed max-w-2xl">
+                  VaxPlan empowers Ministries of Health, frontline nurses, and community health workers
+                  to plan every routine and campaign vaccination session — from national cold-chain
+                  forecasting down to mothers and children in the very last village.
+                </p>
 
-            <p className="mt-6 text-lg md:text-xl text-muted-foreground max-w-3xl mx-auto">
-              A spatial microplanning platform for immunization, primary care, and outreach —
-              built side-by-side with frontline health workers and national EPI managers to map facilities,
-              forecast vaccines, budget sessions, and approve plans, all the way down to the last village.
-            </p>
+                {/* Trust Pills */}
+                <div className="flex flex-wrap gap-2">
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
+                    <WifiOff className="h-3.5 w-3.5" />
+                    100% Offline-Ready
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-700 dark:text-blue-300 text-xs font-medium">
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    WHO RED &amp; DQA/LQAS Standard
+                  </span>
+                  <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-medium">
+                    <Sparkles className="h-3.5 w-3.5" />
+                    Zero-Dose Elimination Focus
+                  </span>
+                </div>
 
-            {/* Field & Health Manager Trust Badges */}
-            <div className="mt-8 flex flex-wrap justify-center gap-2.5 max-w-4xl mx-auto">
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
-                <WifiOff className="h-3.5 w-3.5" />
-                100% Offline-Ready for Remote Field Teams
+                {/* Primary CTAs */}
+                <div className="flex flex-wrap gap-3 pt-2">
+                  <Button size="lg" className="font-semibold shadow-md" onClick={() => setDemoDialogOpen(true)}>
+                    Request a Free Demo
+                    <ArrowRight className="ml-2 h-4 w-4" />
+                  </Button>
+                  <Button size="lg" variant="outline" asChild>
+                    <a href="/rollout-calculator">
+                      Free Rollout Budget Calculator
+                    </a>
+                  </Button>
+                  <Button size="lg" variant="secondary" onClick={() => setLoginOpen(true)}>
+                    Sign In
+                  </Button>
+                </div>
+
+                {/* Quick-Jump Persona Links */}
+                <div className="pt-4 border-t border-border/50 flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
+                  <span className="font-semibold text-foreground">Built for:</span>
+                  <a
+                    href="#roles"
+                    onClick={() => setActiveRoleTab("chw")}
+                    className="inline-flex items-center gap-1 hover:text-emerald-600 transition-colors font-medium underline decoration-dotted"
+                  >
+                    <Syringe className="h-3 w-3 text-emerald-500" />
+                    Frontline Vaccinators &amp; CHWs
+                  </a>
+                  <span>•</span>
+                  <a
+                    href="#roles"
+                    onClick={() => setActiveRoleTab("facility")}
+                    className="inline-flex items-center gap-1 hover:text-blue-600 transition-colors font-medium underline decoration-dotted"
+                  >
+                    <Building2 className="h-3 w-3 text-blue-500" />
+                    Facility In-Charges
+                  </a>
+                  <span>•</span>
+                  <a
+                    href="#roles"
+                    onClick={() => setActiveRoleTab("manager")}
+                    className="inline-flex items-center gap-1 hover:text-purple-600 transition-colors font-medium underline decoration-dotted"
+                  >
+                    <BarChart3 className="h-3 w-3 text-purple-500" />
+                    District &amp; National Directors
+                  </a>
+                </div>
               </div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-blue-500/10 border border-blue-500/20 text-blue-700 dark:text-blue-300 text-xs font-medium">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                WHO RED &amp; UNICEF IIP Standard
-              </div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-500/10 border border-purple-500/20 text-purple-700 dark:text-purple-300 text-xs font-medium">
-                <Shield className="h-3.5 w-3.5" />
-                Per-Country Isolated Data Sovereignty
-              </div>
-              <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-700 dark:text-amber-300 text-xs font-medium">
-                <Sparkles className="h-3.5 w-3.5" />
-                GAVI 5.0 Zero-Dose Elimination Focus
+
+              {/* Right Column: Editorial Hero Photograph & Floating Impact Card */}
+              <div className="lg:col-span-6 relative">
+                <div className="relative rounded-3xl overflow-hidden shadow-2xl border border-border/60 aspect-[16/11] bg-muted">
+                  <img
+                    src="/images/landing/hero-mother-child-vaccination.jpg"
+                    alt="Mother holding her smiling toddler receiving a routine childhood vaccination from a community health nurse"
+                    className="w-full h-full object-cover"
+                  />
+                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950/65 via-transparent to-transparent" />
+                  <div className="absolute bottom-4 left-4 right-4 flex flex-wrap items-end justify-between gap-3 text-white">
+                    <div>
+                      <p className="text-xs uppercase tracking-wider text-emerald-300 font-semibold">
+                        Routine &amp; Campaign Immunization
+                      </p>
+                      <p className="text-sm sm:text-base font-semibold">
+                        Every mother welcomed. Every child counted and protected.
+                      </p>
+                    </div>
+                    <Badge className="bg-white/90 text-slate-900 hover:bg-white font-semibold shadow-sm">
+                      WHO · UNICEF · Gavi Aligned
+                    </Badge>
+                  </div>
+                </div>
               </div>
             </div>
 
-            <div className="mt-10 flex flex-col sm:flex-row gap-4 justify-center items-center">
-              <Button size="lg" asChild data-testid="button-get-started">
-                <a href="#features">Explore Platform Features</a>
-              </Button>
-              <Button size="lg" variant="secondary" asChild>
-                <a href="#roles">For Health Workers &amp; Managers</a>
-              </Button>
-              <Button size="lg" variant="default" className="font-semibold" onClick={() => setDemoDialogOpen(true)}>
-                Request a Free Demo
-              </Button>
-              <Button size="lg" variant="outline" onClick={() => setLoginOpen(true)}>
-                Sign In
-              </Button>
-            </div>
+            {/* 3-Photo Editorial Story Strip: Immunization in Action */}
+            <div className="mt-14 grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div className="group rounded-2xl overflow-hidden border bg-card shadow-sm hover:shadow-md transition-shadow">
+                <div className="aspect-[16/10] overflow-hidden bg-muted">
+                  <img
+                    src="/images/landing/hero-mother-child-vaccination.jpg"
+                    alt="Routine childhood immunization at a primary health clinic"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    loading="lazy"
+                  />
+                </div>
+                <div className="p-4 space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-primary">Fixed-Post Care</p>
+                  <h3 className="font-bold text-base">Safe, Gentle Childhood Vaccination</h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Accurate vaccine forecasting, cold-chain temperature monitoring, and AEFI safety tracking ensure every clinic dose is potent and safe.
+                  </p>
+                </div>
+              </div>
 
-            {/* Quick-Jump Persona Links */}
-            <div className="mt-8 pt-6 border-t border-border/40 max-w-2xl mx-auto flex flex-col sm:flex-row items-center justify-center gap-2 text-xs text-muted-foreground">
-              <span className="font-semibold text-foreground">See how VaxPlan empowers you:</span>
-              <div className="flex flex-wrap items-center justify-center gap-2.5">
-                <a
-                  href="#roles"
-                  onClick={() => setActiveRoleTab("chw")}
-                  className="inline-flex items-center gap-1 hover:text-emerald-600 transition-colors font-medium underline decoration-dotted"
-                >
-                  <Syringe className="h-3 w-3 text-emerald-500" />
-                  Field Vaccinators &amp; CHWs
-                </a>
-                <span>•</span>
-                <a
-                  href="#roles"
-                  onClick={() => setActiveRoleTab("facility")}
-                  className="inline-flex items-center gap-1 hover:text-blue-600 transition-colors font-medium underline decoration-dotted"
-                >
-                  <Building2 className="h-3 w-3 text-blue-500" />
-                  Facility In-Charges
-                </a>
-                <span>•</span>
-                <a
-                  href="#roles"
-                  onClick={() => setActiveRoleTab("manager")}
-                  className="inline-flex items-center gap-1 hover:text-purple-600 transition-colors font-medium underline decoration-dotted"
-                >
-                  <BarChart3 className="h-3 w-3 text-purple-500" />
-                  District &amp; National Directors
-                </a>
+              <div className="group rounded-2xl overflow-hidden border bg-card shadow-sm hover:shadow-md transition-shadow">
+                <div className="aspect-[16/10] overflow-hidden bg-muted">
+                  <img
+                    src="/images/landing/chw-community-outreach.jpg"
+                    alt="Community health worker with vaccine carrier greeting mothers and children during village outreach"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    loading="lazy"
+                  />
+                </div>
+                <div className="p-4 space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-emerald-600 dark:text-emerald-400">Last-Mile Outreach</p>
+                  <h3 className="font-bold text-base">Reaching Mothers in Remote Villages</h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    GIS catchment maps, zero-dose hotspot detection, and offline mobile tools guide CHWs to hard-to-reach settlements every season.
+                  </p>
+                </div>
+              </div>
+
+              <div className="group rounded-2xl overflow-hidden border bg-card shadow-sm hover:shadow-md transition-shadow">
+                <div className="aspect-[16/10] overflow-hidden bg-muted">
+                  <img
+                    src="/images/landing/clinic-immunization-care.jpg"
+                    alt="Health worker and smiling mother reviewing a child immunization card"
+                    className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                    loading="lazy"
+                  />
+                </div>
+                <div className="p-4 space-y-1">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-blue-600 dark:text-blue-400">Continuity of Care</p>
+                  <h3 className="font-bold text-base">Defaulter Tracking &amp; Digital Cards</h3>
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Verifiable child vaccination cards, automated defaulter follow-up lists, and WHO DQA/LQAS verification keep coverage high and equitable.
+                  </p>
+                </div>
               </div>
             </div>
-            
           </div>
         </section>
 

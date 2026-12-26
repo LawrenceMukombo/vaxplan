@@ -1209,7 +1209,7 @@ export default function StaffManagement() {
     <div className="min-h-screen bg-background">
       {/* ── Top Header ── */}
       <div className="border-b border-border bg-card/80 backdrop-blur sticky top-0 z-10">
-        <div className="container mx-auto px-6 py-4 max-w-[1400px]">
+        <div className="w-full px-6 py-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div className="flex items-center gap-3">
               <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-blue-600 to-indigo-700 flex items-center justify-center shadow-md shadow-blue-500/20">
@@ -1296,7 +1296,7 @@ export default function StaffManagement() {
         </div>
       </div>
 
-      <div className="container mx-auto px-6 py-6 max-w-[1400px] space-y-6">
+      <div className="w-full px-6 py-6 space-y-6">
         {/* ── Smart Cascade Filter ── */}
         <Card className="border-border bg-gradient-to-r from-blue-500/5 via-indigo-500/5 to-violet-500/5 shadow-sm">
           <CardContent className="p-4">
@@ -1850,7 +1850,14 @@ export default function StaffManagement() {
                                     <StaffAvatar name={staff.fullName} gender={staff.gender} />
                                     <div className="min-w-0">
                                       <div className="font-semibold text-foreground truncate flex items-center gap-1.5">
-                                        {staff.fullName}
+                                        <button
+                                          type="button"
+                                          onClick={() => handleEditStaff(staff)}
+                                          className="text-left font-semibold text-foreground hover:text-primary hover:underline truncate cursor-pointer focus:outline-none focus:underline"
+                                          title={`View & edit ${staff.fullName}`}
+                                        >
+                                          {staff.fullName}
+                                        </button>
                                         {staff.history && (staff.history as any[]).length > 0 && (
                                           <button
                                             type="button"
@@ -2680,6 +2687,24 @@ export default function StaffManagement() {
 
             {/* Dialog Footer */}
             <div className="flex items-center justify-between gap-3 px-6 py-4 border-t border-border bg-muted/20 mt-4">
+              <div className="flex items-center gap-2">
+                {editingStaff && (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="sm"
+                    onClick={() => {
+                      const target = editingStaff;
+                      setIsDialogOpen(false);
+                      handleDelete(target);
+                    }}
+                    disabled={deleteMutation.isPending || saveMutation.isPending}
+                    className="gap-1.5 h-8 text-xs"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    Delete Staff
+                  </Button>
+                )}
               <div className="flex gap-1">
                 {/* Original:
                 {["basic", "professional", "status"].map((tab) => (
@@ -2707,6 +2732,7 @@ export default function StaffManagement() {
                     }`}
                   />
                 ))}
+              </div>
               </div>
               <div className="flex items-center gap-2">
                 <Button
