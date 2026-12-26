@@ -13,6 +13,7 @@ import {
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { TrafficLightBadge } from "@/components/TrafficLightBadge";
+import { GeoCascadeFilter } from "@/components/GeoCascadeFilter";
 import {
   computeVerificationFactor,
   computeMultiSiteVfSummary,
@@ -80,6 +81,27 @@ export default function DqaWorkspace() {
     for (const f of facilities) m.set(Number(f.id), f.name);
     return m;
   }, [facilities]);
+
+  // ─── Location Cascade Scope (Province → District → Facility → Community → Village) ─
+  const [geoProvinceId, setGeoProvinceId] = useState<number | null>(null);
+  const [geoDistrictId, setGeoDistrictId] = useState<number | null>(null);
+  const [geoFacilityId, setGeoFacilityId] = useState<number | null>(null);
+  const [geoCommunityId, setGeoCommunityId] = useState<number | null>(null);
+  const [geoVillageId, setGeoVillageId] = useState<number | null>(null);
+
+  const scopedFacilities = useMemo(() => {
+    let list = facilities;
+    if (geoFacilityId) return list.filter((f) => Number(f.id) === geoFacilityId);
+    if (geoDistrictId) return list.filter((f) => Number(f.districtId) === geoDistrictId);
+    if (geoProvinceId) return list.filter((f) => Number(f.provinceId) === geoProvinceId);
+    return list;
+  }, [facilities, geoProvinceId, geoDistrictId, geoFacilityId]);
+
+  const filteredDqaList = useMemo(() => {
+    if (!geoFacilityId && !geoDistrictId && !geoProvinceId) return dqaList;
+    const allowedIds = new Set(scopedFacilities.map((f) => Number(f.id)));
+    return dqaList.filter((d: any) => allowedIds.has(Number(d.facilityId)));
+  }, [dqaList, scopedFacilities, geoFacilityId, geoDistrictId, geoProvinceId]);
 
   // ─── Mode & Configurable Assessment Settings ──────────────────────────────
   const [mode, setMode] = useState<"single" | "multi">("multi");
@@ -243,8 +265,8 @@ export default function DqaWorkspace() {
   const [ppsSampleSize, setPpsSampleSize] = useState(4);
   const [ppsSeed, setPpsSeed] = useState(0.37);
   const ppsCandidates = useMemo(() => {
-    if (facilities.length > 0) {
-      return facilities.slice(0, 40).map((f) => ({
+    if (scopedFacilities.length > 0) {
+      return scopedFacilities.slice(0, 40).map((f) => ({
         id: String(f.id),
         name: f.name,
         population: Number(f.catchmentPopulation || f.targetPopulation || 4500),
@@ -279,11 +301,10 @@ export default function DqaWorkspace() {
   ]);
 
   // ─── Save to PostgreSQL (/api/dqa) ────────────────────────────────────────
-  const [saveFacilityId, setSaveFacilityId] = useState("");
   const saveDqaMutation = useMutation({
     mutationFn: async () => {
       const targetSite = activeSites[0];
-      const fid = Number(saveFacilityId) || Number(facilities[0]?.id) || 1;
+      const fid = Number(geoFacilityId) || Number(scopedFacilities[0]?.id) || Number(facilities[0]?.id) || 1;
       return await apiRequest("POST", "/api/dqa", {
         facilityId: fid,
         assessmentPeriod: assessmentPeriod.trim(),
@@ -396,6 +417,47 @@ export default function DqaWorkspace() {
           </Button>
         </div>
       </div>
+
+      {/* Location Cascade Bar (Province → District → Facility → Community → Village) */}
+      <Card>
+        <CardContent className="p-4">
+          <GeoCascadeFilter
+            provinceId={geoProvinceId}
+            districtId={geoDistrictId}
+            facilityId={geoFacilityId}
+            communityId={geoCommunityId}
+            villageId={geoVillageId}
+            onProvinceChange={(id) => {
+              setGeoProvinceId(id);
+              setGeoDistrictId(null);
+              setGeoFacilityId(null);
+              setGeoCommunityId(null);
+              setGeoVillageId(null);
+            }}
+            onDistrictChange={(id) => {
+              setGeoDistrictId(id);
+              setGeoFacilityId(null);
+              setGeoCommunityId(null);
+              setGeoVillageId(null);
+            }}
+            onFacilityChange={(id) => {
+              setGeoFacilityId(id);
+              setGeoCommunityId(null);
+              setGeoVillageId(null);
+            }}
+            onCommunityChange={(id) => {
+              setGeoCommunityId(id);
+              setGeoVillageId(null);
+            }}
+            onVillageChange={setGeoVillageId}
+            showFacility
+            showCommunity
+            showVillage
+            strictCascade
+            testIdPrefix="dqa-geo"
+          />
+        </CardContent>
+      </Card>
 
       {/* Configurable Global Bar */}
       <Card>
@@ -705,21 +767,9 @@ export default function DqaWorkspace() {
                 </tbody>
               </table>
 
-              {facilities.length > 0 && (
-                <div className="mt-4 pt-3 border-t flex flex-wrap items-center gap-3 text-xs">
-                  <Label>Link Saved Record to Health Facility:</Label>
-                  <Select value={saveFacilityId} onValueChange={setSaveFacilityId}>
-                    <SelectTrigger className="w-64 h-8 text-xs">
-                      <SelectValue placeholder={facilities[0]?.name || "Select facility"} />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {facilities.slice(0, 100).map((f) => (
-                        <SelectItem key={f.id} value={String(f.id)}>
-                          {f.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+              {geoFacilityId && (
+                <div className="mt-4 pt-3 border-t text-xs text-muted-foreground">
+                  Saving DQA record linked to: <strong>{facilityMap.get(geoFacilityId) || `Facility #${geoFacilityId}`}</strong>
                 </div>
               )}
             </CardContent>
@@ -1089,7 +1139,7 @@ export default function DqaWorkspace() {
                     </tr>
                   </thead>
                   <tbody className="divide-y">
-                    {dqaList.map((d: any) => (
+                    {filteredDqaList.map((d: any) => (
                       <tr key={d.id} className="hover:bg-muted/30">
                         <td className="py-2 pr-3 font-medium">{d.assessmentPeriod}</td>
                         <td className="py-2 px-2">{facilityMap.get(Number(d.facilityId)) || `Facility #${d.facilityId}`}</td>

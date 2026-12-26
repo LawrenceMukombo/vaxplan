@@ -2,6 +2,7 @@ import { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { GeoCascadeFilter } from "@/components/GeoCascadeFilter";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
@@ -35,6 +36,9 @@ export default function GlobalStandardsHub({ defaultTab = "aefi" }: GlobalStanda
   const { toast } = useToast();
   const queryClient = useQueryClient();
   const [activeTab, setActiveTab] = useState<"aefi" | "cold-chain" | "dqa">(defaultTab);
+  const [geoProvinceId, setGeoProvinceId] = useState<number | null>(null);
+  const [geoDistrictId, setGeoDistrictId] = useState<number | null>(null);
+  const [geoFacilityId, setGeoFacilityId] = useState<number | null>(null);
 
   // Shared reference lookups
   const { data: facilities = [] } = useQuery<any[]>({ queryKey: ["/api/facilities"] });
@@ -210,6 +214,35 @@ export default function GlobalStandardsHub({ defaultTab = "aefi" }: GlobalStanda
           AEFI Pharmacovigilance (VigiFlow/FHIR), WHO EVM E2 Cold Chain Temperature &amp; Excursions, and WHO DQA Verification Factor.
         </p>
       </div>
+
+      <Card>
+        <CardContent className="p-4">
+          <GeoCascadeFilter
+            provinceId={geoProvinceId}
+            districtId={geoDistrictId}
+            facilityId={geoFacilityId}
+            onProvinceChange={(id) => {
+              setGeoProvinceId(id);
+              setGeoDistrictId(null);
+              setGeoFacilityId(null);
+            }}
+            onDistrictChange={(id) => {
+              setGeoDistrictId(id);
+              setGeoFacilityId(null);
+            }}
+            onFacilityChange={(id) => {
+              setGeoFacilityId(id);
+              if (id) {
+                setAefiFacilityId(String(id));
+                setDqaFacilityId(String(id));
+              }
+            }}
+            showFacility
+            strictCascade
+            testIdPrefix="global-std-geo"
+          />
+        </CardContent>
+      </Card>
 
       <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v as any)}>
         <TabsList className="grid w-full grid-cols-3 max-w-2xl">

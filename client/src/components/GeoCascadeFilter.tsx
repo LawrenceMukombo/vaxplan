@@ -1,41 +1,54 @@
-import { useMemo, useEffect, useState } from "react";
+import { useMemo, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAuth } from "@/hooks/useAuth";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Button } from "@/components/ui/button";
 import { X, MapPin, Lock } from "lucide-react";
 import { pluralize } from "@/lib/utils";
-import type { Province, District, Facility, Region } from "@shared/schema";
+import type { Province, District, Facility, Region, Village } from "@shared/schema";
+
+export interface GeoCascadeCommunityItem {
+  id: number;
+  name: string;
+  districtId?: number | null;
+}
 
 export interface GeoCascadeFilterProps {
   provinceId: number | null;
   districtId: number | null;
   facilityId?: number | null;
+  communityId?: number | null;
+  villageId?: number | null;
   regionId?: number | null;
   onProvinceChange: (id: number | null) => void;
   onDistrictChange: (id: number | null) => void;
   onFacilityChange?: (id: number | null) => void;
+  onCommunityChange?: (id: number | null) => void;
+  onVillageChange?: (id: number | null) => void;
   onRegionChange?: (id: number | null) => void;
   showFacility?: boolean;
+  showCommunity?: boolean;
+  showVillage?: boolean;
   showRegion?: boolean;
   provinces?: Province[] | null;
   districts?: District[] | null;
   facilities?: Facility[] | null;
+  communities?: GeoCascadeCommunityItem[] | null;
+  villages?: Village[] | null;
   regions?: Region[] | null;
   provinceLabel?: string;
   districtLabel?: string;
   facilityLabel?: string;
+  communityLabel?: string;
+  villageLabel?: string;
   regionLabel?: string;
   className?: string;
   testIdPrefix?: string;
   /**
    * When true (default), each downstream selector is locked until its parent
    * is selected — District is disabled until Province is chosen, Facility is
-   * disabled until District is chosen. This enforces the true cascading UX and
-   * prevents planners from skipping a level.
-   *
-   * Set to false only in rare contexts where all levels should remain
-   * independently interactive (e.g. admin batch-edit screens).
+   * disabled until District is chosen, Community until Facility/District, and
+   * Village until Community/Facility.
    */
   strictCascade?: boolean;
 }
@@ -52,42 +65,50 @@ async function fetchJson<T>(url: string, tenantId?: string | null): Promise<T> {
 }
 
 /**
- * Cascading Province → District → (optional) Facility filter bar.
+ * Cascading Province → District → Facility → Community → Village filter bar.
  *
- * - Tenant-scoped: relies on the server's session-aware endpoints
- *   (`/api/provinces`, `/api/districts`, `/api/facilities`) when callers
- *   don't pass their own lists.
+ * - Tenant-scoped: relies on session-aware endpoints (`/api/provinces`,
+ *   `/api/districts`, `/api/facilities`, `/api/llgs`, `/api/villages`).
  * - Pure controlled component: parent owns the selected IDs.
- * - Cascading: changing a parent clears the child selection.
- * - Smart cascade (strictCascade=true, default): District is disabled until a
- *   Province is selected; Facility is disabled until a District is selected.
- *   This mirrors the OSM / GIS convention of progressive geographic narrowing.
+ * - Cascading: changing a parent clears all downstream child selections.
+ * - Smart cascade (`strictCascade=true`, default): each downstream selector is
+ *   locked until its parent is selected.
  */
 export function GeoCascadeFilter({
   provinceId,
   districtId,
   facilityId,
+  communityId = null,
+  villageId = null,
   regionId,
   onProvinceChange,
   onDistrictChange,
   onFacilityChange,
+  onCommunityChange,
+  onVillageChange,
   onRegionChange,
   showFacility = false,
+  showCommunity = false,
+  showVillage = false,
   showRegion = false,
   provinces: providedProvinces,
   districts: providedDistricts,
   facilities: providedFacilities,
+  communities: providedCommunities,
+  villages: providedVillages,
   regions: providedRegions,
   provinceLabel = "Province",
   districtLabel = "District",
   facilityLabel = "Facility",
+  communityLabel = "Community",
+  villageLabel = "Village",
   regionLabel = "Region",
   className,
   testIdPrefix = "geo",
   strictCascade = true,
 }: GeoCascadeFilterProps) {
   const { user } = useAuth();
-  
+
   // Resolve user role scoping
   const userRole = user?.role;
   const isPlatformAdmin = user?.isPlatformAdmin === true;
@@ -130,9 +151,36 @@ export function GeoCascadeFilter({
     enabled: showFacility && providedFacilities === undefined,
   });
 
+  const { data: fetchedCommunities } = useQuery<GeoCascadeCommunityItem[]>({
+    queryKey: ["/api/llgs", activeTenantId, districtId],
+    queryFn: () =>
+      fetchJson<GeoCascadeCommunityItem[]>(
+        districtId ? `/api/llgs?districtId=${districtId}` : "/api/llgs",
+        activeTenantId,
+      ),
+    enabled: showCommunity && providedCommunities === undefined && Boolean(districtId || !strictCascade),
+  });
+
+  const { data: fetchedVillages } = useQuery<Village[]>({
+    queryKey: ["/api/villages", activeTenantId, districtId, facilityId],
+    queryFn: () => {
+      const qs = new URLSearchParams();
+      if (facilityId) qs.set("facilityId", String(facilityId));
+      else if (districtId) qs.set("districtId", String(districtId));
+      const suffix = qs.toString() ? `?${qs.toString()}` : "";
+      return fetchJson<Village[]>(`/api/villages${suffix}`, activeTenantId);
+    },
+    enabled:
+      (showVillage || showCommunity) &&
+      providedVillages === undefined &&
+      Boolean(facilityId || districtId),
+  });
+
   const provinces = providedProvinces ?? fetchedProvinces ?? [];
   const districts = providedDistricts ?? fetchedDistricts ?? [];
   const facilities = providedFacilities ?? fetchedFacilities ?? [];
+  const communities = providedCommunities ?? fetchedCommunities ?? [];
+  const villages = providedVillages ?? fetchedVillages ?? [];
   const regions = providedRegions ?? fetchedRegions ?? [];
   const usesDistrictLevel = (tenantInfo?.activeTenant?.settings ?? tenantInfo?.settings)?.hasDistricts !== false;
 
@@ -175,7 +223,6 @@ export function GeoCascadeFilter({
     [regions],
   );
 
-  
   const sortedProvinces = useMemo(() => {
     let list = provinces;
     if (isProvinceUser || isDistrictUser || isFacilityUser) {
@@ -216,7 +263,7 @@ export function GeoCascadeFilter({
   const filteredFacilities = useMemo(() => {
     if (!showFacility) return [];
     let list = facilities;
-    
+
     if (isFacilityUser) {
       if (user?.facilityId) {
         list = list.filter((f) => Number(f.id) === Number(user.facilityId) || String(f.id) === String(user.facilityId));
@@ -265,6 +312,44 @@ export function GeoCascadeFilter({
     return [...list].sort((a, b) => a.name.localeCompare(b.name));
   }, [facilities, districts, provinces, provinceId, districtId, showFacility, usesDistrictLevel, isFacilityUser, user?.facilityId, strictCascade]);
 
+  const filteredCommunities = useMemo(() => {
+    if (!showCommunity) return [];
+    let list = communities;
+    if (districtId) {
+      list = list.filter((c) => c.districtId == null || Number(c.districtId) === Number(districtId));
+    } else if (strictCascade) {
+      return [];
+    }
+    if (showFacility && facilityId && villages.length > 0) {
+      const facilityLlgIds = new Set(
+        villages
+          .filter((v) => Number(v.assignedFacilityId) === Number(facilityId) && v.llgId != null)
+          .map((v) => Number(v.llgId)),
+      );
+      if (facilityLlgIds.size > 0) {
+        const narrowed = list.filter((c) => facilityLlgIds.has(Number(c.id)));
+        if (narrowed.length > 0) list = narrowed;
+      }
+    }
+    return [...list].sort((a, b) => a.name.localeCompare(b.name));
+  }, [showCommunity, communities, districtId, showFacility, facilityId, villages, strictCascade]);
+
+  const filteredVillages = useMemo(() => {
+    if (!showVillage) return [];
+    let list = villages;
+    if (showFacility && facilityId) {
+      list = list.filter((v) => Number(v.assignedFacilityId) === Number(facilityId));
+    } else if (districtId) {
+      list = list.filter((v) => Number(v.districtId) === Number(districtId));
+    } else if (strictCascade) {
+      return [];
+    }
+    if (showCommunity && communityId) {
+      list = list.filter((v) => Number(v.llgId) === Number(communityId));
+    }
+    return [...list].sort((a, b) => a.name.localeCompare(b.name));
+  }, [showVillage, villages, showFacility, facilityId, districtId, showCommunity, communityId, strictCascade]);
+
   // Precompute statistics for dropdown labels
   const provinceStats = useMemo(() => {
     const map = new Map<number, { districts: number; facilities: number }>();
@@ -301,18 +386,32 @@ export function GeoCascadeFilter({
   const provinceLocked = isProvinceUser || isDistrictUser || isFacilityUser;
   const districtLocked = !usesDistrictLevel || isDistrictUser || isFacilityUser || (strictCascade && !provinceId);
   const facilityLocked = isFacilityUser || (strictCascade && (!provinceId || (usesDistrictLevel && !districtId)));
+  const communityLocked =
+    strictCascade &&
+    (showFacility ? !facilityId : !provinceId || (usesDistrictLevel && !districtId));
+  const villageLocked =
+    strictCascade &&
+    (showCommunity && filteredCommunities.length > 0
+      ? !communityId
+      : showFacility
+        ? !facilityId
+        : !provinceId || (usesDistrictLevel && !districtId));
 
   const hasSelection =
     (showRegion && regionId && !provinceLocked) ||
     (provinceId !== null && !provinceLocked) ||
     (usesDistrictLevel && districtId !== null && !districtLocked) ||
-    (showFacility && facilityId && !facilityLocked);
+    (showFacility && facilityId && !facilityLocked) ||
+    (showCommunity && communityId !== null) ||
+    (showVillage && villageId !== null);
 
   const clearAll = () => {
     if (showRegion && onRegionChange) onRegionChange(null);
     if (!provinceLocked) onProvinceChange(null);
     if (!districtLocked) onDistrictChange(null);
     if (showFacility && onFacilityChange && !facilityLocked) onFacilityChange(null);
+    if (showCommunity && onCommunityChange) onCommunityChange(null);
+    if (showVillage && onVillageChange) onVillageChange(null);
   };
 
   const handleRegion = (val: string) => {
@@ -322,6 +421,8 @@ export function GeoCascadeFilter({
     onProvinceChange(null);
     onDistrictChange(null);
     if (showFacility && onFacilityChange) onFacilityChange(null);
+    if (showCommunity && onCommunityChange) onCommunityChange(null);
+    if (showVillage && onVillageChange) onVillageChange(null);
   };
 
   const handleProvince = (val: string) => {
@@ -329,6 +430,8 @@ export function GeoCascadeFilter({
     onProvinceChange(id);
     onDistrictChange(null);
     if (showFacility && onFacilityChange) onFacilityChange(null);
+    if (showCommunity && onCommunityChange) onCommunityChange(null);
+    if (showVillage && onVillageChange) onVillageChange(null);
   };
 
   const handleDistrict = (val: string) => {
@@ -342,11 +445,10 @@ export function GeoCascadeFilter({
         }
       }
     }
-    // Parent callbacks commonly clear their descendants. Apply the selected
-    // district after synchronising its province so the requested value is not
-    // immediately reset by the parent change.
     onDistrictChange(id);
     if (showFacility && onFacilityChange) onFacilityChange(null);
+    if (showCommunity && onCommunityChange) onCommunityChange(null);
+    if (showVillage && onVillageChange) onVillageChange(null);
   };
 
   const handleFacility = (val: string) => {
@@ -370,14 +472,28 @@ export function GeoCascadeFilter({
         }
       }
     }
-    // Apply the leaf last because either parent callback may clear it.
     onFacilityChange(id);
+    if (showCommunity && onCommunityChange) onCommunityChange(null);
+    if (showVillage && onVillageChange) onVillageChange(null);
+  };
+
+  const handleCommunity = (val: string) => {
+    if (!onCommunityChange) return;
+    const id = val === "all" ? null : Number(val);
+    onCommunityChange(id);
+    if (showVillage && onVillageChange) onVillageChange(null);
+  };
+
+  const handleVillage = (val: string) => {
+    if (!onVillageChange) return;
+    const id = val === "all" ? null : Number(val);
+    onVillageChange(id);
   };
 
   // Searchable Select Options for each cascading level
   const regionOptions = useMemo(() => [
     { value: "all", label: `All ${regionLabel}s` },
-    ...sortedRegions.map((r) => ({ value: r.id.toString(), label: r.name }))
+    ...sortedRegions.map((r) => ({ value: r.id.toString(), label: r.name })),
   ], [sortedRegions, regionLabel]);
 
   const provinceOptions = useMemo(() => [
@@ -387,9 +503,9 @@ export function GeoCascadeFilter({
       return {
         value: p.id.toString(),
         label: p.name,
-        subLabel: stats && stats.districts > 0 ? `${stats.districts} ${stats.districts === 1 ? districtLabel : `${districtLabel}s`}` : undefined
+        subLabel: stats && stats.districts > 0 ? `${stats.districts} ${stats.districts === 1 ? districtLabel : `${districtLabel}s`}` : undefined,
       };
-    })
+    }),
   ], [sortedProvinces, provinceLabel, provinceStats, districtLabel]);
 
   const districtOptions = useMemo(() => [
@@ -399,9 +515,9 @@ export function GeoCascadeFilter({
       return {
         value: d.id.toString(),
         label: d.name,
-        subLabel: facCount !== undefined && facCount > 0 ? `${facCount} ${facCount === 1 ? facilityLabel : `${facilityLabel}s`}` : undefined
+        subLabel: facCount !== undefined && facCount > 0 ? `${facCount} ${facCount === 1 ? facilityLabel : `${facilityLabel}s`}` : undefined,
       };
-    })
+    }),
   ], [filteredDistricts, districtLabel, districtStats, facilityLabel]);
 
   const facilityOptions = useMemo(() => [
@@ -409,9 +525,26 @@ export function GeoCascadeFilter({
     ...filteredFacilities.map((f) => ({
       value: f.id.toString(),
       label: f.name,
-      subLabel: f.facilityType ? f.facilityType.toUpperCase() : undefined
-    }))
+      subLabel: f.facilityType ? f.facilityType.toUpperCase() : undefined,
+    })),
   ], [filteredFacilities, facilityLabel]);
+
+  const communityOptions = useMemo(() => [
+    { value: "all", label: `All ${pluralize(communityLabel)}` },
+    ...filteredCommunities.map((c) => ({
+      value: c.id.toString(),
+      label: c.name,
+    })),
+  ], [filteredCommunities, communityLabel]);
+
+  const villageOptions = useMemo(() => [
+    { value: "all", label: `All ${pluralize(villageLabel)}` },
+    ...filteredVillages.map((v) => ({
+      value: v.id.toString(),
+      label: v.name,
+      subLabel: v.isHardToReach ? "Hard-to-Reach" : undefined,
+    })),
+  ], [filteredVillages, villageLabel]);
 
   return (
     <div
@@ -439,8 +572,8 @@ export function GeoCascadeFilter({
         </div>
       )}
 
-      {/* Province — top of cascade */}
-      <div className="w-full sm:w-auto flex-1 min-w-[170px] max-w-full sm:max-w-[260px]">
+      {/* Province — top of cascade (Level 1) */}
+      <div className="w-full sm:w-auto flex-1 min-w-[170px] max-w-full sm:max-w-[240px]">
         <label className={`text-xs font-medium mb-1 flex items-center justify-between ${provinceLocked ? "text-muted-foreground/50" : "text-muted-foreground"}`}>
           <span className="flex items-center gap-1">
             {provinceLabel}
@@ -459,8 +592,9 @@ export function GeoCascadeFilter({
         />
       </div>
 
+      {/* District — Level 2 */}
       {usesDistrictLevel && (
-        <div className="w-full sm:w-auto flex-1 min-w-[170px] max-w-full sm:max-w-[260px]">
+        <div className="w-full sm:w-auto flex-1 min-w-[170px] max-w-full sm:max-w-[240px]">
           <label className={`text-xs font-medium mb-1 flex items-center justify-between ${districtLocked ? "text-muted-foreground/50" : "text-muted-foreground"}`}>
             <span className="flex items-center gap-1">
               {districtLabel}
@@ -484,16 +618,16 @@ export function GeoCascadeFilter({
         </div>
       )}
 
-      {/* Facility — locked until District selected in strict mode */}
+      {/* Facility — Level 3 */}
       {showFacility && (
-        <div className="w-full sm:w-auto flex-1 min-w-[190px] max-w-full sm:max-w-[300px]">
+        <div className="w-full sm:w-auto flex-1 min-w-[180px] max-w-full sm:max-w-[260px]">
           <label className={`text-xs font-medium mb-1 flex items-center justify-between ${facilityLocked ? "text-muted-foreground/50" : "text-muted-foreground"}`}>
             <span className="flex items-center gap-1">
               {facilityLabel}
               {facilityLocked && <Lock className="h-2.5 w-2.5 opacity-60" />}
               {!facilityLocked && <span className="opacity-50 text-[10px]">(optional)</span>}
             </span>
-            <span className="text-[9px] text-primary/70 font-mono">Facility</span>
+            <span className="text-[9px] text-primary/70 font-mono">Level 3</span>
           </label>
           <SearchableSelect
             value={facilityId?.toString() ?? "all"}
@@ -506,6 +640,62 @@ export function GeoCascadeFilter({
                 : `All ${pluralize(facilityLabel)}`
             }
             searchPlaceholder={`Search ${facilityLabel.toLowerCase()}...`}
+            sortAlphabetical={false}
+          />
+        </div>
+      )}
+
+      {/* Community / Ward — Level 4 */}
+      {showCommunity && (
+        <div className="w-full sm:w-auto flex-1 min-w-[170px] max-w-full sm:max-w-[240px]">
+          <label className={`text-xs font-medium mb-1 flex items-center justify-between ${communityLocked ? "text-muted-foreground/50" : "text-muted-foreground"}`}>
+            <span className="flex items-center gap-1">
+              {communityLabel}
+              {communityLocked && <Lock className="h-2.5 w-2.5 opacity-60" />}
+            </span>
+            <span className="text-[9px] text-primary/70 font-mono">Level 4</span>
+          </label>
+          <SearchableSelect
+            value={communityId?.toString() ?? "all"}
+            onValueChange={handleCommunity}
+            options={communityOptions}
+            disabled={communityLocked || filteredCommunities.length === 0}
+            placeholder={
+              communityLocked
+                ? `🔒 Select ${(showFacility ? facilityLabel : districtLabel).toLowerCase()} first`
+                : filteredCommunities.length === 0
+                  ? `No ${pluralize(communityLabel).toLowerCase()} listed`
+                  : `All ${pluralize(communityLabel)}`
+            }
+            searchPlaceholder={`Search ${communityLabel.toLowerCase()}...`}
+            sortAlphabetical={false}
+          />
+        </div>
+      )}
+
+      {/* Village — Level 5 */}
+      {showVillage && (
+        <div className="w-full sm:w-auto flex-1 min-w-[170px] max-w-full sm:max-w-[240px]">
+          <label className={`text-xs font-medium mb-1 flex items-center justify-between ${villageLocked ? "text-muted-foreground/50" : "text-muted-foreground"}`}>
+            <span className="flex items-center gap-1">
+              {villageLabel}
+              {villageLocked && <Lock className="h-2.5 w-2.5 opacity-60" />}
+            </span>
+            <span className="text-[9px] text-primary/70 font-mono">Level 5</span>
+          </label>
+          <SearchableSelect
+            value={villageId?.toString() ?? "all"}
+            onValueChange={handleVillage}
+            options={villageOptions}
+            disabled={villageLocked || filteredVillages.length === 0}
+            placeholder={
+              villageLocked
+                ? `🔒 Select ${(showCommunity && filteredCommunities.length > 0 ? communityLabel : showFacility ? facilityLabel : districtLabel).toLowerCase()} first`
+                : filteredVillages.length === 0
+                  ? `No ${pluralize(villageLabel).toLowerCase()} listed`
+                  : `All ${pluralize(villageLabel)}`
+            }
+            searchPlaceholder={`Search ${villageLabel.toLowerCase()}...`}
             sortAlphabetical={false}
           />
         </div>

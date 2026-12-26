@@ -4,6 +4,7 @@ import * as XLSX from "@e965/xlsx";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { TrafficLightBadge } from "@/components/TrafficLightBadge";
+import { GeoCascadeFilter } from "@/components/GeoCascadeFilter";
 import {
   LQAS_DECISION_RULE_TABLE,
   LQAS_TARGET_COLUMNS,
@@ -72,6 +73,12 @@ export default function LqasWorkspace() {
 
   const { data: districts = [] } = useQuery<any[]>({ queryKey: ["/api/districts"] });
   const { data: savedLqas = [] } = useQuery<any[]>({ queryKey: ["/api/sia/lqas"] });
+
+  const [geoProvinceId, setGeoProvinceId] = useState<number | null>(null);
+  const [geoDistrictId, setGeoDistrictId] = useState<number | null>(null);
+  const [geoFacilityId, setGeoFacilityId] = useState<number | null>(null);
+  const [geoCommunityId, setGeoCommunityId] = useState<number | null>(null);
+  const [geoVillageId, setGeoVillageId] = useState<number | null>(null);
 
   const [mode, setMode] = useState<"single" | "multi">("multi");
   const [protocol, setProtocol] = useState<LqasProtocol>("who_sia_60");
@@ -272,6 +279,47 @@ export default function LqasWorkspace() {
           </Button>
         </div>
       </div>
+
+      {/* Location Cascade Bar (Province → District → Facility → Community → Village) */}
+      <Card>
+        <CardContent className="p-4">
+          <GeoCascadeFilter
+            provinceId={geoProvinceId}
+            districtId={geoDistrictId}
+            facilityId={geoFacilityId}
+            communityId={geoCommunityId}
+            villageId={geoVillageId}
+            onProvinceChange={(id) => {
+              setGeoProvinceId(id);
+              setGeoDistrictId(null);
+              setGeoFacilityId(null);
+              setGeoCommunityId(null);
+              setGeoVillageId(null);
+            }}
+            onDistrictChange={(id) => {
+              setGeoDistrictId(id);
+              setGeoFacilityId(null);
+              setGeoCommunityId(null);
+              setGeoVillageId(null);
+            }}
+            onFacilityChange={(id) => {
+              setGeoFacilityId(id);
+              setGeoCommunityId(null);
+              setGeoVillageId(null);
+            }}
+            onCommunityChange={(id) => {
+              setGeoCommunityId(id);
+              setGeoVillageId(null);
+            }}
+            onVillageChange={setGeoVillageId}
+            showFacility
+            showCommunity
+            showVillage
+            strictCascade
+            testIdPrefix="lqas-geo"
+          />
+        </CardContent>
+      </Card>
 
       {/* Protocol Configuration Bar */}
       <Card>

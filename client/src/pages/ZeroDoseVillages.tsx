@@ -119,6 +119,8 @@ export default function ZeroDoseVillages() {
   const [provinceId, setProvinceId] = useState<number | null>(null);
   const [districtId, setDistrictId] = useState<number | null>(null);
   const [facilityId, setFacilityId] = useState<number | null>(null);
+  const [communityId, setCommunityId] = useState<number | null>(null);
+  const [villageId, setVillageId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [htrCategory, setHtrCategory] = useState<HtrPopulationCategory>("all");
   const [selected, setSelected] = useState<Set<number>>(new Set());
@@ -166,6 +168,7 @@ export default function ZeroDoseVillages() {
       .filter((r) => (mode === "zero" ? r.zeroDose > 0 : r.underImmunized > 0))
       .filter((r) => !districtId || r.districtId === districtId)
       .filter((r) => !facilityId || r.facilityId === facilityId)
+      .filter((r) => !villageId || r.villageId === villageId)
       .filter(
         (r) =>
           !q ||
@@ -187,7 +190,7 @@ export default function ZeroDoseVillages() {
           ? b.zeroDose - a.zeroDose
           : b.underImmunized - a.underImmunized,
       );
-  }, [rows, mode, districtId, facilityId, search, htrCategory]);
+  }, [rows, mode, districtId, facilityId, villageId, search, htrCategory]);
 
   const intelligenceSummary = useMemo(() => {
     let critical = 0;
@@ -322,22 +325,41 @@ export default function ZeroDoseVillages() {
             provinceId={provinceId}
             districtId={districtId}
             facilityId={facilityId}
+            communityId={communityId}
+            villageId={villageId}
             onProvinceChange={(id) => {
               setProvinceId(id);
               setDistrictId(null);
               setFacilityId(null);
+              setCommunityId(null);
+              setVillageId(null);
               setSelected(new Set());
             }}
             onDistrictChange={(id) => {
               setDistrictId(id);
               setFacilityId(null);
+              setCommunityId(null);
+              setVillageId(null);
               setSelected(new Set());
             }}
             onFacilityChange={(id) => {
               setFacilityId(id);
+              setCommunityId(null);
+              setVillageId(null);
+              setSelected(new Set());
+            }}
+            onCommunityChange={(id) => {
+              setCommunityId(id);
+              setVillageId(null);
+              setSelected(new Set());
+            }}
+            onVillageChange={(id) => {
+              setVillageId(id);
               setSelected(new Set());
             }}
             showFacility
+            showCommunity
+            showVillage
             strictCascade
             testIdPrefix="zd-geo"
           />

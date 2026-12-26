@@ -91,6 +91,8 @@ export default function MissedCommunities() {
   const [provinceId, setProvinceId] = useState<number | null>(null);
   const [districtId, setDistrictId] = useState<number | null>(null);
   const [facilityId, setFacilityId] = useState<number | null>(null);
+  const [communityId, setCommunityId] = useState<number | null>(null);
+  const [villageId, setVillageId] = useState<number | null>(null);
   const [selected, setSelected] = useState<Set<number>>(new Set());
   const [htrCategory, setHtrCategory] = useState<HtrPopulationCategory>("all");
   const [basemap, setBasemap] = usePersistedBasemap("positron");
@@ -114,8 +116,10 @@ export default function MissedCommunities() {
 
   const allRows = data?.results ?? [];
   const rows = useMemo(() => {
-    if (htrCategory === "all") return allRows;
-    return allRows.filter((r) => {
+    let list = allRows;
+    if (villageId) list = list.filter((r) => r.villageId === villageId);
+    if (htrCategory === "all") return list;
+    return list.filter((r) => {
       const intel = assessCommunityVulnerability({
         villageName: r.villageName,
         missedCount: r.unservedEstimate,
@@ -126,7 +130,7 @@ export default function MissedCommunities() {
       });
       return intel.inferredCategory === htrCategory;
     });
-  }, [allRows, htrCategory]);
+  }, [allRows, htrCategory, villageId]);
 
   const topIntelligence = useMemo(() => {
     return rows.slice(0, 3).map((r) => ({
@@ -225,17 +229,34 @@ export default function MissedCommunities() {
             provinceId={provinceId}
             districtId={districtId}
             facilityId={facilityId}
+            communityId={communityId}
+            villageId={villageId}
             onProvinceChange={(id) => {
               setProvinceId(id);
               setDistrictId(null);
               setFacilityId(null);
+              setCommunityId(null);
+              setVillageId(null);
             }}
             onDistrictChange={(id) => {
               setDistrictId(id);
               setFacilityId(null);
+              setCommunityId(null);
+              setVillageId(null);
             }}
-            onFacilityChange={setFacilityId}
+            onFacilityChange={(id) => {
+              setFacilityId(id);
+              setCommunityId(null);
+              setVillageId(null);
+            }}
+            onCommunityChange={(id) => {
+              setCommunityId(id);
+              setVillageId(null);
+            }}
+            onVillageChange={setVillageId}
             showFacility
+            showCommunity
+            showVillage
             strictCascade
             testIdPrefix="missed-geo"
           />

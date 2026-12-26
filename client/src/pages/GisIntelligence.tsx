@@ -3,6 +3,7 @@ import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { TrafficLightBadge } from "@/components/TrafficLightBadge";
+import { GeoCascadeFilter } from "@/components/GeoCascadeFilter";
 import {
   evaluateSeasonalAccessibility,
   evaluateWhoLqasLot,
@@ -53,7 +54,12 @@ export default function GisIntelligence({
   const { data: readinessList = [] } = useQuery<any[]>({ queryKey: ["/api/sia/readiness"] });
   const { data: lqasList = [] } = useQuery<any[]>({ queryKey: ["/api/sia/lqas"] });
 
-  const [selectedDistrictId, setSelectedDistrictId] = useState<string>("");
+  const [geoProvinceId, setGeoProvinceId] = useState<number | null>(null);
+  const [geoDistrictId, setGeoDistrictId] = useState<number | null>(null);
+  const [geoFacilityId, setGeoFacilityId] = useState<number | null>(null);
+  const [geoCommunityId, setGeoCommunityId] = useState<number | null>(null);
+  const [geoVillageId, setGeoVillageId] = useState<number | null>(null);
+  const selectedDistrictId = geoDistrictId ? String(geoDistrictId) : "";
 
   // ─── Tab 1: Auto-Catchments (PostGIS Voronoi) & Collision Auto-Repair ──────
   const [voronoiResult, setVoronoiResult] = useState<any>(null);
@@ -234,7 +240,7 @@ export default function GisIntelligence({
 
   return (
     <div className="p-6 space-y-6 max-w-7xl mx-auto">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+      <div className="space-y-4">
         <div className="space-y-1">
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
             <Sparkles className="h-6 w-6 text-primary" aria-hidden="true" />
@@ -245,19 +251,45 @@ export default function GisIntelligence({
           </p>
         </div>
 
-        <div className="w-full sm:w-72 space-y-1">
-          <Label htmlFor="gis-intel-district">Target District</Label>
-          <Select value={selectedDistrictId} onValueChange={setSelectedDistrictId}>
-            <SelectTrigger id="gis-intel-district">
-              <SelectValue placeholder="Select a district..." />
-            </SelectTrigger>
-            <SelectContent>
-              {districts.map((d) => (
-                <SelectItem key={d.id} value={String(d.id)}>{d.name}</SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </div>
+        <Card>
+          <CardContent className="p-4">
+            <GeoCascadeFilter
+              provinceId={geoProvinceId}
+              districtId={geoDistrictId}
+              facilityId={geoFacilityId}
+              communityId={geoCommunityId}
+              villageId={geoVillageId}
+              onProvinceChange={(id) => {
+                setGeoProvinceId(id);
+                setGeoDistrictId(null);
+                setGeoFacilityId(null);
+                setGeoCommunityId(null);
+                setGeoVillageId(null);
+              }}
+              onDistrictChange={(id) => {
+                setGeoDistrictId(id);
+                setGeoFacilityId(null);
+                setGeoCommunityId(null);
+                setGeoVillageId(null);
+              }}
+              onFacilityChange={(id) => {
+                setGeoFacilityId(id);
+                setGeoCommunityId(null);
+                setGeoVillageId(null);
+              }}
+              onCommunityChange={(id) => {
+                setGeoCommunityId(id);
+                setGeoVillageId(null);
+              }}
+              onVillageChange={setGeoVillageId}
+              showFacility
+              showCommunity
+              showVillage
+              strictCascade
+              testIdPrefix="gis-intel-geo"
+            />
+          </CardContent>
+        </Card>
       </div>
 
       <Tabs defaultValue={defaultTab}>

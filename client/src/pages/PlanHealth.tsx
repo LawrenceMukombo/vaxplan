@@ -14,6 +14,7 @@ import {
   Users,
 } from "lucide-react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { GeoCascadeFilter } from "@/components/GeoCascadeFilter";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -80,6 +81,9 @@ function hasStaffing(session: SessionPlan) {
   );
 }
 export default function PlanHealth() {
+  const [geoProvinceId, setGeoProvinceId] = useState<number | null>(null);
+  const [geoDistrictId, setGeoDistrictId] = useState<number | null>(null);
+  const [geoFacilityId, setGeoFacilityId] = useState<number | null>(null);
   const [search, setSearch] = useState("");
   const [scoreFilter, setScoreFilter] = useState("all");
   const { data: facilities = [] } = useQuery<Facility[]>({ queryKey: ["/api/facilities"] });
@@ -260,6 +264,12 @@ export default function PlanHealth() {
   const filtered = useMemo(() => {
     const safeRows = Array.isArray(rows) ? rows : [];
     return safeRows
+      .filter((row) => {
+        if (geoFacilityId && Number(row.facility.id) !== geoFacilityId) return false;
+        if (geoDistrictId && Number((row.facility as any).districtId) !== geoDistrictId) return false;
+        if (geoProvinceId && (row.facility as any).provinceId != null && Number((row.facility as any).provinceId) !== geoProvinceId) return false;
+        return true;
+      })
       .filter((row) => row.facility.name.toLowerCase().includes(search.toLowerCase()))
       .filter((row) => {
         if (scoreFilter === "ready") return row.score >= 80;
@@ -268,7 +278,7 @@ export default function PlanHealth() {
         return true;
       })
       .sort((a, b) => a.score - b.score || a.facility.name.localeCompare(b.facility.name));
-  }, [rows, search, scoreFilter]);
+  }, [rows, search, scoreFilter, geoProvinceId, geoDistrictId, geoFacilityId]);
   const summary = useMemo(() => {
     const total = rows.length || 1;
     return {
@@ -297,6 +307,28 @@ export default function PlanHealth() {
           </Button>
         </div>
       </div>
+      <Card>
+        <CardContent className="p-4">
+          <GeoCascadeFilter
+            provinceId={geoProvinceId}
+            districtId={geoDistrictId}
+            facilityId={geoFacilityId}
+            onProvinceChange={(id) => {
+              setGeoProvinceId(id);
+              setGeoDistrictId(null);
+              setGeoFacilityId(null);
+            }}
+            onDistrictChange={(id) => {
+              setGeoDistrictId(id);
+              setGeoFacilityId(null);
+            }}
+            onFacilityChange={setGeoFacilityId}
+            showFacility
+            strictCascade
+            testIdPrefix="plan-health-geo"
+          />
+        </CardContent>
+      </Card>
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardContent className="p-4">
