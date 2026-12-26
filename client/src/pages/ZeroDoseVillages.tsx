@@ -218,7 +218,10 @@ export default function ZeroDoseVillages() {
     };
   }, [filtered, mode]);
 
-  const mapped = filtered.filter((v) => v.latitude != null && v.longitude != null);
+  const mapped = useMemo(
+    () => filtered.filter((v) => v.latitude != null && v.longitude != null).slice(0, 500),
+    [filtered],
+  );
 
   const tenantMapDefaults = useMemo(() => getTenantMapDefaults(tenantInfo), [tenantInfo]);
   const defaultCenter = tenantMapDefaults.center;
@@ -474,6 +477,7 @@ export default function ZeroDoseVillages() {
                   zoom={tenantMapDefaults.zoom}
                   className="h-full w-full"
                   scrollWheelZoom
+                  preferCanvas={true}
                   maxBounds={getTenantMaxBounds(tenantInfo)}
                   maxBoundsViscosity={1.0}
                 >

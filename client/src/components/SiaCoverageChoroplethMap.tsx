@@ -425,6 +425,7 @@ export function SiaCoverageChoroplethMap({
           zoom={mapDefaults.zoom}
           className="h-full w-full z-0"
           scrollWheelZoom={true}
+          preferCanvas={true}
         >
           <MapBoundsController
             geoJsonData={geoJsonData}

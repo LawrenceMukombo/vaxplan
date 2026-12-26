@@ -537,6 +537,7 @@ export function ReadinessChoroplethMap({
             zoom={mapDefaults.zoom}
             maxBounds={mapDefaults.maxBounds}
             scrollWheelZoom={true}
+            preferCanvas={true}
             className="h-full w-full"
           >
             <MapBoundsController

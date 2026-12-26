@@ -146,7 +146,10 @@ export default function MissedCommunities() {
     }));
   }, [rows]);
 
-  const mapped = rows.filter((r) => r.latitude != null && r.longitude != null);
+  const mapped = useMemo(
+    () => rows.filter((r) => r.latitude != null && r.longitude != null).slice(0, 500),
+    [rows],
+  );
 
   const tenantMapDefaults = useMemo(() => getTenantMapDefaults(tenantInfo), [tenantInfo]);
   const defaultCenter = tenantMapDefaults.center;
@@ -347,6 +350,7 @@ export default function MissedCommunities() {
                     zoom={tenantMapDefaults.zoom}
                     className="h-full w-full"
                     scrollWheelZoom
+                    preferCanvas={true}
                     maxBounds={getTenantMaxBounds(tenantInfo)}
                     maxBoundsViscosity={1.0}
                   >

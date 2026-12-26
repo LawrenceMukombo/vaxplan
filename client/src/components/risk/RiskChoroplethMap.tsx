@@ -605,6 +605,7 @@ export function RiskChoroplethMap({
             zoom={mapDefaults.zoom}
             className="h-full w-full"
             scrollWheelZoom={true}
+            preferCanvas={true}
           >
             <BasemapTileLayer basemap={basemap} />
 

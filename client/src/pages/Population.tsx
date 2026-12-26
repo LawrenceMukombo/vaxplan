@@ -1,4 +1,4 @@
-﻿/* Original Code commented out to add useRef:
+/* Original Code commented out to add useRef:
 import { useState, useMemo, useCallback, useEffect } from "react";
 */
 import { useState, useMemo, useCallback, useEffect, useRef } from "react";
@@ -1853,6 +1853,7 @@ export default function Population() {
                 center={mapCenter}
                 zoom={mapZoom}
                 scrollWheelZoom={true}
+                preferCanvas={true}
                 className="h-full w-full"
               >
                 {/* Commented out original static TileLayer and replaced with dynamic BasemapTileLayer */}
@@ -1865,7 +1866,7 @@ export default function Population() {
                 <BasemapTileLayer basemap={basemap} />
                 <MapUpdater center={mapCenter} zoom={mapZoom} />
                 <MapEventsHandler onMapClick={handleResetFilters} />
-                {heatmapPoints.map((point, index) => {
+                {(heatmapPoints.length > 500 ? [...heatmapPoints].sort((a, b) => b.population - a.population).slice(0, 500) : heatmapPoints).map((point, index) => {
                   const ratio = point.population / populationChoropleth.maxPopulation;
                   const bin = getPopulationBin(point.population, populationChoropleth.bins);
                   const radius = Math.max(6, Math.min(26, 6 + 20 * Math.sqrt(ratio)));

@@ -3259,16 +3259,17 @@ export function MapView({
       return res.json();
     },
   });
-  // Per-session show/hide on top of the persisted `isActive` flag. A layer is
-  // shown when it is active AND the user has not hidden it this session.
-  const [hiddenCustomLayerIds, setHiddenCustomLayerIds] = useState<Set<string>>(new Set());
+  // Opt-in per-session visibility for heavy custom layers (GeoTIFF rasters,
+  // large POI/Education GeoJSONs) so /map opens instantaneously without
+  // freezing the browser. Users enable any layer with one click in the panel.
+  const [enabledCustomLayerIds, setEnabledCustomLayerIds] = useState<Set<string>>(new Set());
   const [customLayersPanelOpen, setCustomLayersPanelOpen] = useState(true);
   const activeCustomLayers = useMemo(
     () => (customLayers ?? []).filter((l: any) => l.isActive),
     [customLayers],
   );
   const toggleCustomLayer = (id: string) =>
-    setHiddenCustomLayerIds((prev) => {
+    setEnabledCustomLayerIds((prev) => {
       const next = new Set<string>(prev);
       if (next.has(id)) next.delete(id); else next.add(id);
       return next;
@@ -4973,14 +4974,18 @@ export function MapView({
       return !hiddenCategories.has("sessionPlanned");
     });
 
-    if (!mapBounds) return statusFiltered;
-    const expanded = mapBounds.pad(0.3);
-    return statusFiltered.filter((s: any) => {
-      if (s.lat == null || s.lng == null) return false;
-      const lat = Number(s.lat);
-      const lng = Number(s.lng);
-      return expanded.contains([lat, lng]);
-    });
+    if (!mapBounds) return statusFiltered.slice(0, 400);
+    const expanded = mapBounds.pad(0.2);
+    const inView: any[] = [];
+    for (let i = 0; i < statusFiltered.length; i++) {
+      const s = statusFiltered[i];
+      if (s.lat == null || s.lng == null) continue;
+      if (expanded.contains([Number(s.lat), Number(s.lng)])) {
+        inView.push(s);
+        if (inView.length >= 500) break;
+      }
+    }
+    return inView;
   }, [sessionMapPins, hiddenCategories, mapBounds, mode]);
 
   const visibleUnservedPlaces = useMemo(() => {
@@ -4988,14 +4993,21 @@ export function MapView({
     if (hiddenCategories.has("unserved")) return [];
     if (!filteredUnservedPlaces || filteredUnservedPlaces.length === 0) return [];
 
-    if (!mapBounds) return filteredUnservedPlaces;
-    const expanded = mapBounds.pad(0.3);
-    return filteredUnservedPlaces.filter((p: any) => {
-      if (p.latitude == null || p.longitude == null) return false;
-      const lat = Number(p.latitude);
-      const lng = Number(p.longitude);
-      return expanded.contains([lat, lng]);
-    });
+    // Cap rendered React CircleMarker instances so 11,000+ unserved places never
+    // freeze the main thread; legend still displays the exact total count.
+    const maxRender = mapBounds ? 600 : 350;
+    if (!mapBounds) return filteredUnservedPlaces.slice(0, maxRender);
+    const expanded = mapBounds.pad(0.15);
+    const inView: any[] = [];
+    for (let i = 0; i < filteredUnservedPlaces.length; i++) {
+      const p = filteredUnservedPlaces[i];
+      if (p.latitude == null || p.longitude == null) continue;
+      if (expanded.contains([Number(p.latitude), Number(p.longitude)])) {
+        inView.push(p);
+        if (inView.length >= maxRender) break;
+      }
+    }
+    return inView;
   }, [filteredUnservedPlaces, hiddenCategories, mapBounds, mode]);
 
 
@@ -7370,7 +7382,7 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
             Vector layers fetch their GeoJSON lazily; rasters stream the stored
             GeoTIFF via the dedicated raster endpoint. */}
         {mode !== "surveillance" && activeCustomLayers
-          .filter((l: any) => !hiddenCustomLayerIds.has(l.id))
+          .filter((l: any) => enabledCustomLayerIds.has(l.id))
           .map((l: any) =>
             l.layerType === "raster" ? (
               <GeoTIFFOverlay
@@ -9415,7 +9427,7 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
             {customLayersPanelOpen && (
               <div className="px-3 pb-2.5 pt-0.5 space-y-1.5 max-h-56 overflow-y-auto custom-scrollbar">
                 {activeCustomLayers.map((l: any) => {
-                  const shown = !hiddenCustomLayerIds.has(l.id);
+                  const shown = enabledCustomLayerIds.has(l.id);
                   const color = l.style?.color ?? "#2563eb";
                   return (
                     <label
@@ -10496,7 +10508,7 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
                 facility={facilities.find((f) => f.id === selectedFacilityId)}
                 provinceName={provinceLookup.get(Number(districtLookup.get(Number(facilities.find((f) => f.id === selectedFacilityId)?.districtId))?.provinceId))?.name || ""}
                 districtName={districtLookup.get(Number(facilities.find((f) => f.id === selectedFacilityId)?.districtId))?.name || ""}
-                countryCode={activeTenant?.countryCode || "ZMB"}
+                countryCode={loadActiveTenant()?.countryCode || "ZMB"}
                 districtCoords={districtLookup.get(Number(facilities.find((f) => f.id === selectedFacilityId)?.districtId))?.coordinates as any}
                 provinceCoords={provinceLookup.get(Number(districtLookup.get(Number(facilities.find((f) => f.id === selectedFacilityId)?.districtId))?.provinceId))?.coordinates as any}
                 communityRoutes={communityRoutes || []}
