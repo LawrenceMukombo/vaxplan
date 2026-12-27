@@ -10521,7 +10521,8 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
                   }
                 }}
                 onEdit={(fac) => {
-                  setLocation(`/facilities?id=${fac.id}`);
+                  const openMode = (fac as any)?._openMode === "view" ? "view" : "edit";
+                  setLocation(`/facilities?id=${fac.id}&mode=${openMode}`);
                 }}
                 onDeletePolygon={async () => {
                   if (!selectedFacilityId) return;

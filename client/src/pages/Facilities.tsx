@@ -889,7 +889,10 @@ export default function Facilities({ initialTab, initialView }: FacilitiesProps 
     mutationFn: async (id: number) => {
       return apiRequest("DELETE", `/api/villages/${id}`);
     },
-    onSuccess: (_res, id) => {
+    onSuccess: async (_res, id) => {
+      try {
+        await offlineDb.villages.delete(Number(id));
+      } catch {}
       queryClient.setQueriesData<Village[]>({ queryKey: ["/api/villages"] }, (old) =>
         Array.isArray(old) ? old.filter((v) => Number(v.id) !== Number(id)) : old
       );
@@ -1961,6 +1964,24 @@ export default function Facilities({ initialTab, initialView }: FacilitiesProps 
       document.querySelector('[data-selected-facility-panel="true"]')?.scrollIntoView({ behavior: "smooth", block: "start" });
     }, 100);
   };
+
+  // Deep-link support from MapView / FacilityDetailDrawer: /facilities?id=<id>&mode=edit|view
+  const handledDeepLinkRef = useRef<string | null>(null);
+  useEffect(() => {
+    const rawId = queryParams.get("id") || queryParams.get("facilityId");
+    const mode = queryParams.get("mode") || "edit";
+    if (!rawId || !facilities || facilities.length === 0) return;
+    const key = `${rawId}:${mode}`;
+    if (handledDeepLinkRef.current === key) return;
+    const target = facilities.find((f) => String(f.id) === String(rawId));
+    if (!target) return;
+    handledDeepLinkRef.current = key;
+    handleOpenFacility(target);
+    if (mode === "edit" && canManageFacility(target)) {
+      setEditingFacility(target);
+      setDialogOpen(true);
+    }
+  }, [queryParams, facilities]);
 
   const handleDelete = (facility: Facility) => {
     setDeletingFacility(facility);
@@ -4202,7 +4223,7 @@ export default function Facilities({ initialTab, initialView }: FacilitiesProps 
                 ) : (
                   <div className="grid grid-cols-1 lg:grid-cols-2">
                     {/* Left: Datatable of Communities */}
-                    <div className="p-6 border-r overflow-auto max-h-[500px] custom-scrollbar">
+                    <div className="p-6 border-r overflow-auto max-h-[500px] custom-scrollbar min-w-0">
                       <DataTable
                         data={facilityCommunities}
                         columns={communityColumns}
@@ -4243,7 +4264,7 @@ export default function Facilities({ initialTab, initialView }: FacilitiesProps 
                     </div>
                     
                     {/* Right: Interactive Sub-Map */}
-                    <div className="relative h-[500px] w-full bg-muted/10">
+                    <div className="relative h-[500px] w-full bg-muted/10 isolate z-0">
                       <div className="absolute top-4 left-4 z-[1000] bg-background/90 px-3 py-1.5 rounded-md border text-[10px] shadow-md font-sans">
                         Drag village pins <span className="inline-block w-2.5 h-2.5 bg-emerald-500 rounded-full border border-white align-middle"></span> to dynamically edit coordinates.
                       </div>

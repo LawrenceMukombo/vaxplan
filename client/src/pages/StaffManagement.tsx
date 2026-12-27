@@ -316,11 +316,28 @@ export default function StaffManagement() {
   // ─── Cascade Filter State ─────────────────────────────────────────────────
   const [selectedProvinceId, setSelectedProvinceId] = useState<string>("");
   const [selectedDistrictId, setSelectedDistrictId] = useState<string>("");
-  const [selectedFacilityId, setSelectedFacilityId] = useState<string>("");
+  const [selectedFacilityId, setSelectedFacilityId] = useState<string>(() => {
+    if (typeof window !== "undefined") {
+      return new URLSearchParams(window.location.search).get("facilityId") || "";
+    }
+    return "";
+  });
   const [searchTerm, setSearchTerm] = useState("");
   const [roleFilter, setRoleFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [activeKpiFilter, setActiveKpiFilter] = useState<"all" | "active" | "vaccinator" | "supervisor" | "volunteer">("all");
+  const [cadreParam, setCadreParam] = useState<"all" | "hcw" | "chv">(() => {
+    if (typeof window !== "undefined") {
+      const c = new URLSearchParams(window.location.search).get("cadre");
+      if (c === "hcw" || c === "chv") return c;
+    }
+    return "all";
+  });
+  const [activeKpiFilter, setActiveKpiFilter] = useState<"all" | "active" | "vaccinator" | "supervisor" | "volunteer">(() => {
+    if (typeof window !== "undefined" && new URLSearchParams(window.location.search).get("cadre") === "chv") {
+      return "volunteer";
+    }
+    return "all";
+  });
   const [activeTab, setActiveTab] = useState("roster");
 
   // ─── Pagination & Sorting State ──────────────────────────────────────────
@@ -620,6 +637,12 @@ export default function StaffManagement() {
       const provDistIds = new Set(allDistricts.filter((d) => d.provinceId?.toString() === selectedProvinceId).map((d) => d.id));
       const provFacIds = new Set(allFacilities.filter((f) => provDistIds.has(f.districtId)).map((f) => f.id));
       result = result.filter((s) => provFacIds.has(s.facilityId));
+    }
+
+    if (cadreParam === "hcw") {
+      result = result.filter(
+        (s) => !s.isVolunteer && !/(chw|chv|volunteer|community health)/i.test(`${s.role || ""} ${s.position || ""}`),
+      );
     }
 
     if (searchTerm.trim()) {

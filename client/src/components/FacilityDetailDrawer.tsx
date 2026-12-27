@@ -1,5 +1,6 @@
-import React, { useState, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import React, { useState, useMemo, useEffect } from "react";
+import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useLocation } from "wouter";
 import {
   X,
   ChevronLeft,
@@ -32,6 +33,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { apiRequest } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
 import { useAuth } from "@/hooks/useAuth";
@@ -71,7 +73,71 @@ export function FacilityDetailDrawer({
   canDeletePolygon = false,
 }: FacilityDetailDrawerProps) {
   const [activeTab, setActiveTab] = useState<"overview" | "location" | "services" | "staff" | "calendar">("calendar");
+  const [staffCadreFilter, setStaffCadreFilter] = useState<"all" | "hcw" | "chv">("all");
+  const [isEditingServices, setIsEditingServices] = useState(false);
   const { toast } = useToast();
+  const { user } = useAuth();
+  const queryClient = useQueryClient();
+  const [, setLocation] = useLocation();
+
+  const canEditFacility = Boolean(
+    user &&
+      ((user as any).isPlatformAdmin ||
+        ["national_admin", "provincial_coordinator", "district_manager", "facility_in_charge", "facility_clerk"].includes(
+          String(user.role || ""),
+        )),
+  );
+
+  // Editable Vaccination Delivery Services state (persisted inside facility.externalIds.vaccinationServices)
+  const savedServices = (facility?.externalIds as any)?.vaccinationServices || {};
+  const [svcFixed, setSvcFixed] = useState<string>(savedServices.fixedSessions || "Active Daily");
+  const [svcOutreach, setSvcOutreach] = useState<string>(savedServices.outreachPosts || "Scheduled Weekly");
+  const [svcMobile, setSvcMobile] = useState<string>(savedServices.mobileHtrTeams || "Monthly PIRI");
+  const [svcSchoolHpv, setSvcSchoolHpv] = useState<string>(savedServices.schoolHpv || "Termly Campaign");
+
+  useEffect(() => {
+    const s = (facility?.externalIds as any)?.vaccinationServices || {};
+    setSvcFixed(s.fixedSessions || "Active Daily");
+    setSvcOutreach(s.outreachPosts || "Scheduled Weekly");
+    setSvcMobile(s.mobileHtrTeams || "Monthly PIRI");
+    setSvcSchoolHpv(s.schoolHpv || "Termly Campaign");
+    setIsEditingServices(false);
+    setStaffCadreFilter("all");
+  }, [facility?.id]);
+
+  const saveServicesMutation = useMutation({
+    mutationFn: async () => {
+      const existingExt =
+        facility?.externalIds && typeof facility.externalIds === "object" ? facility.externalIds : {};
+      return await apiRequest("PATCH", `/api/facilities/${facility.id}`, {
+        externalIds: {
+          ...existingExt,
+          vaccinationServices: {
+            fixedSessions: svcFixed,
+            outreachPosts: svcOutreach,
+            mobileHtrTeams: svcMobile,
+            schoolHpv: svcSchoolHpv,
+            updatedAt: new Date().toISOString(),
+          },
+        },
+      });
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/facilities"] });
+      setIsEditingServices(false);
+      toast({
+        title: "Vaccination Services Updated",
+        description: `Saved delivery service schedule for ${facility.name}.`,
+      });
+    },
+    onError: (err: any) => {
+      toast({
+        title: "Failed to save services",
+        description: err?.message || "Could not update vaccination delivery services.",
+        variant: "destructive",
+      });
+    },
+  });
 
   const { data: activeTenant } = useQuery<any>({
     queryKey: ["/api/me/tenant"],
@@ -85,11 +151,23 @@ export function FacilityDetailDrawer({
     queryKey: ["/api/staff", { facilityId: facility?.id }],
     queryFn: async () => {
       if (!facility?.id) return [];
-      const res: any = await apiRequest("GET", `/api/staff?facilityId=${facility.id}`);
-      return res.json();
+      const res = await fetch(`/api/staff?facilityId=${facility.id}`, { credentials: "include" });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
     },
     enabled: !!facility?.id,
   });
+
+  const filteredDrawerStaff = useMemo(() => {
+    if (staffCadreFilter === "all") return staffList;
+    return staffList.filter((st: any) => {
+      const isVol =
+        Boolean(st.isVolunteer) ||
+        /(chw|chv|volunteer|community health)/i.test(`${st.role || ""} ${st.position || ""}`);
+      return staffCadreFilter === "chv" ? isVol : !isVol;
+    });
+  }, [staffList, staffCadreFilter]);
 
   if (!facility) return null;
 
@@ -445,27 +523,117 @@ export function FacilityDetailDrawer({
           )}
         </TabsContent>
 
-        {/* Tab 3: Services */}
+        {/* Tab 3: Services (Editable Vaccination Delivery Services) */}
         <TabsContent value="services" className="flex-1 overflow-y-auto p-4 space-y-4 m-0 custom-scrollbar">
-          <div className="rounded-lg border p-3.5 bg-card space-y-2 text-xs">
-            <h4 className="font-bold text-foreground flex items-center gap-1.5">
-              <ShieldCheck className="h-4 w-4 text-primary" />
-              Vaccination Delivery Services
-            </h4>
-            <div className="space-y-1.5 text-muted-foreground">
-              <div className="flex justify-between items-center py-1 border-b">
-                <span>Fixed Immunization Sessions:</span>
-                <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700">Active Daily</Badge>
-              </div>
-              <div className="flex justify-between items-center py-1 border-b">
-                <span>Outreach Posts:</span>
-                <Badge variant="outline" className="text-[10px] bg-blue-500/10 text-blue-700">Scheduled Weekly</Badge>
-              </div>
-              <div className="flex justify-between items-center py-1">
-                <span>Mobile Hard-to-Reach Teams:</span>
-                <Badge variant="outline" className="text-[10px] bg-purple-500/10 text-purple-700">Monthly PIRI</Badge>
-              </div>
+          <div className="rounded-lg border p-3.5 bg-card space-y-3 text-xs">
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-bold text-foreground flex items-center gap-1.5">
+                <ShieldCheck className="h-4 w-4 text-primary" />
+                Vaccination Delivery Services
+              </h4>
+              {canEditFacility && !isEditingServices && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-6 px-2 text-[10px] font-semibold gap-1"
+                  onClick={() => setIsEditingServices(true)}
+                >
+                  <Edit className="h-3 w-3" />
+                  Edit Services
+                </Button>
+              )}
             </div>
+
+            {isEditingServices && canEditFacility ? (
+              <div className="space-y-3 pt-1">
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Fixed Immunization Sessions</label>
+                  <Select value={svcFixed} onValueChange={setSvcFixed}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Active Daily">Active Daily</SelectItem>
+                      <SelectItem value="3x Weekly">3x Weekly</SelectItem>
+                      <SelectItem value="Twice Weekly">Twice Weekly</SelectItem>
+                      <SelectItem value="Weekly">Weekly</SelectItem>
+                      <SelectItem value="Temporarily Suspended">Temporarily Suspended</SelectItem>
+                      <SelectItem value="Not Offered">Not Offered</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Outreach Posts</label>
+                  <Select value={svcOutreach} onValueChange={setSvcOutreach}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Scheduled Weekly">Scheduled Weekly</SelectItem>
+                      <SelectItem value="Bi-Weekly">Bi-Weekly</SelectItem>
+                      <SelectItem value="Monthly">Monthly</SelectItem>
+                      <SelectItem value="Quarterly">Quarterly</SelectItem>
+                      <SelectItem value="Not Offered">Not Offered</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">Mobile Hard-to-Reach Teams</label>
+                  <Select value={svcMobile} onValueChange={setSvcMobile}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Monthly PIRI">Monthly PIRI</SelectItem>
+                      <SelectItem value="Quarterly Surge">Quarterly Surge</SelectItem>
+                      <SelectItem value="Seasonal (Dry Season)">Seasonal (Dry Season)</SelectItem>
+                      <SelectItem value="Campaign Only">Campaign Only</SelectItem>
+                      <SelectItem value="Not Offered">Not Offered</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="space-y-1">
+                  <label className="text-[11px] font-medium text-muted-foreground">School / Adolescent HPV Delivery</label>
+                  <Select value={svcSchoolHpv} onValueChange={setSvcSchoolHpv}>
+                    <SelectTrigger className="h-8 text-xs"><SelectValue /></SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="Termly Campaign">Termly Campaign</SelectItem>
+                      <SelectItem value="Annual School Drive">Annual School Drive</SelectItem>
+                      <SelectItem value="Facility Walk-In Only">Facility Walk-In Only</SelectItem>
+                      <SelectItem value="Not Offered">Not Offered</SelectItem>
+                    </SelectContent>
+                  </Select>
+                </div>
+                <div className="flex items-center justify-end gap-2 pt-2 border-t">
+                  <Button type="button" size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setIsEditingServices(false)}>
+                    Cancel
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="h-7 text-xs"
+                    disabled={saveServicesMutation.isPending}
+                    onClick={() => saveServicesMutation.mutate()}
+                  >
+                    {saveServicesMutation.isPending ? "Saving..." : "Save Services"}
+                  </Button>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-1.5 text-muted-foreground">
+                <div className="flex justify-between items-center py-1 border-b">
+                  <span>Fixed Immunization Sessions:</span>
+                  <Badge variant="outline" className="text-[10px] bg-emerald-500/10 text-emerald-700">{svcFixed}</Badge>
+                </div>
+                <div className="flex justify-between items-center py-1 border-b">
+                  <span>Outreach Posts:</span>
+                  <Badge variant="outline" className="text-[10px] bg-blue-500/10 text-blue-700">{svcOutreach}</Badge>
+                </div>
+                <div className="flex justify-between items-center py-1 border-b">
+                  <span>Mobile Hard-to-Reach Teams:</span>
+                  <Badge variant="outline" className="text-[10px] bg-purple-500/10 text-purple-700">{svcMobile}</Badge>
+                </div>
+                <div className="flex justify-between items-center py-1">
+                  <span>School / Adolescent HPV:</span>
+                  <Badge variant="outline" className="text-[10px] bg-amber-500/10 text-amber-700">{svcSchoolHpv}</Badge>
+                </div>
+              </div>
+            )}
           </div>
 
           <div className="rounded-lg border p-3.5 bg-card space-y-2 text-xs">
@@ -502,39 +670,72 @@ export function FacilityDetailDrawer({
             </div>
 
             <div className="grid grid-cols-2 gap-2 text-center pt-1">
-              <div className="p-2.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl">
-                <p className="text-[9px] uppercase font-bold text-emerald-800 dark:text-emerald-300">Staff HCW (Nurses & In-Charge)</p>
+              <button
+                type="button"
+                onClick={() => setStaffCadreFilter((prev) => (prev === "hcw" ? "all" : "hcw"))}
+                className={`p-2.5 bg-emerald-500/10 border rounded-xl transition-all cursor-pointer hover:bg-emerald-500/15 ${
+                  staffCadreFilter === "hcw"
+                    ? "border-emerald-600 ring-2 ring-emerald-500/40 shadow-sm"
+                    : "border-emerald-500/20"
+                }`}
+                title="Click to filter Registered Personnel to HCW (Nurses & In-Charge)"
+              >
+                <p className="text-[9px] uppercase font-bold text-emerald-800 dark:text-emerald-300">Staff HCW (Nurses &amp; In-Charge)</p>
                 <p className="font-extrabold text-base text-emerald-700 dark:text-emerald-300 mt-0.5">
                   {effectiveHcwCount}
                 </p>
-              </div>
-              <div className="p-2.5 bg-teal-500/10 border border-teal-500/20 rounded-xl">
+                <p className="text-[9px] text-emerald-700/80 dark:text-emerald-300/80 mt-0.5">
+                  {staffCadreFilter === "hcw" ? "Filtered ✓ (click to reset)" : "Click to drill down"}
+                </p>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStaffCadreFilter((prev) => (prev === "chv" ? "all" : "chv"))}
+                className={`p-2.5 bg-teal-500/10 border rounded-xl transition-all cursor-pointer hover:bg-teal-500/15 ${
+                  staffCadreFilter === "chv"
+                    ? "border-teal-600 ring-2 ring-teal-500/40 shadow-sm"
+                    : "border-teal-500/20"
+                }`}
+                title="Click to filter Registered Personnel to CHV Community Volunteers"
+              >
                 <p className="text-[9px] uppercase font-bold text-teal-800 dark:text-teal-300">CHV Community Volunteers</p>
                 <p className="font-extrabold text-base text-teal-700 dark:text-teal-300 mt-0.5">
                   {effectiveChwCount}
                 </p>
-              </div>
+                <p className="text-[9px] text-teal-700/80 dark:text-teal-300/80 mt-0.5">
+                  {staffCadreFilter === "chv" ? "Filtered ✓ (click to reset)" : "Click to drill down"}
+                </p>
+              </button>
             </div>
 
             {/* Live Staff Member List */}
             <div className="space-y-2 pt-1 border-t">
-              <div className="flex items-center justify-between">
-                <span className="text-[11px] font-bold text-foreground">Registered Personnel</span>
-                {onEdit && (
-                  <button
-                    type="button"
-                    className="text-[10px] font-bold text-primary hover:underline flex items-center gap-1"
-                    onClick={() => onEdit(facility)}
-                  >
-                    <UserPlus className="h-3 w-3" />
-                    Manage Staff
-                  </button>
-                )}
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] font-bold text-foreground">
+                  Registered Personnel
+                  {staffCadreFilter !== "all" && (
+                    <Badge variant="secondary" className="ml-1.5 text-[9px] px-1.5 py-0">
+                      {staffCadreFilter === "hcw" ? "HCW Only" : "CHV Volunteers Only"} ({filteredDrawerStaff.length})
+                    </Badge>
+                  )}
+                </span>
+                <button
+                  type="button"
+                  className="text-[10px] font-bold text-primary hover:underline flex items-center gap-1"
+                  onClick={() =>
+                    setLocation(
+                      `/admin/staff?facilityId=${facility.id}${staffCadreFilter !== "all" ? `&cadre=${staffCadreFilter}` : ""}`,
+                    )
+                  }
+                >
+                  <ExternalLink className="h-3 w-3" />
+                  Open Filtered Roster
+                </button>
               </div>
 
-              {staffList.length > 0 ? (
+              {filteredDrawerStaff.length > 0 ? (
                 <div className="space-y-1.5 max-h-48 overflow-y-auto custom-scrollbar">
-                  {staffList.map((st: any) => (
+                  {filteredDrawerStaff.map((st: any) => (
                     <div key={st.id} className="p-2 bg-muted/40 rounded-lg border text-xs flex items-center justify-between">
                       <div className="space-y-0.5">
                         <div className="font-semibold text-foreground flex items-center gap-1.5">
@@ -557,19 +758,29 @@ export function FacilityDetailDrawer({
               ) : (
                 <div className="p-2.5 bg-muted/30 rounded-lg border text-center space-y-1">
                   <p className="text-[11px] text-muted-foreground">
-                    Baseline deployment: <strong>{effectiveHcwCount} Health Workers</strong> and <strong>{effectiveChwCount} CHWs</strong> assigned to {facility.name}.
+                    {staffCadreFilter === "all" ? (
+                      <>
+                        Baseline deployment: <strong>{effectiveHcwCount} Health Workers</strong> and <strong>{effectiveChwCount} CHWs</strong> assigned to {facility.name}.
+                      </>
+                    ) : (
+                      <>
+                        No named <strong>{staffCadreFilter === "hcw" ? "HCW" : "CHV Volunteer"}</strong> records found yet for {facility.name}.
+                      </>
+                    )}
                   </p>
-                  {onEdit && (
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      className="h-6 text-[10px] font-bold mt-1"
-                      onClick={() => onEdit(facility)}
-                    >
-                      <UserPlus className="h-3 w-3 mr-1" />
-                      Add Individual Staff Names
-                    </Button>
-                  )}
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 text-[10px] font-bold mt-1"
+                    onClick={() =>
+                      setLocation(
+                        `/admin/staff?facilityId=${facility.id}${staffCadreFilter !== "all" ? `&cadre=${staffCadreFilter}` : ""}`,
+                      )
+                    }
+                  >
+                    <UserPlus className="h-3 w-3 mr-1" />
+                    {staffCadreFilter === "all" ? "Manage / Add Staff Names" : `Open ${staffCadreFilter.toUpperCase()} Roster`}
+                  </Button>
                 </div>
               )}
             </div>
@@ -600,10 +811,10 @@ export function FacilityDetailDrawer({
           <Button
             size="sm"
             className="flex-1 h-8 text-xs font-semibold gap-1 bg-primary text-primary-foreground hover:bg-primary/90"
-            onClick={() => onEdit(facility)}
+            onClick={() => onEdit({ ...facility, _openMode: canEditFacility ? "edit" : "view" })}
           >
             <Edit className="h-3.5 w-3.5" />
-            Edit Facility & Staff
+            {canEditFacility ? "Edit Facility & Staff" : "View Facility & Staff"}
           </Button>
         )}
         <Button
