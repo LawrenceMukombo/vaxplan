@@ -1,4 +1,5 @@
 import { createContext, createElement, useContext, useEffect, useState, useCallback, type ReactNode } from "react";
+import { translateUiPhrase } from "./i18nDictionaries";
 
 export type SupportedLocale = "en" | "fr" | "pt" | "es" | "sw" | "ar";
 
@@ -167,6 +168,10 @@ export function getLocaleDir(locale: SupportedLocale): "ltr" | "rtl" {
 
 export function translate(locale: SupportedLocale, key: string, fallback?: string): string {
   return MESSAGES[locale]?.[key] ?? MESSAGES.en[key] ?? fallback ?? key;
+}
+
+export function translatePhrase(text: string, locale: SupportedLocale): string {
+  return translateUiPhrase(text, locale);
 }
 
 export function formatLocalizedNumber(value: number, locale: SupportedLocale = "en"): string {

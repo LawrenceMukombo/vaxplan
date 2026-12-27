@@ -11,6 +11,7 @@ import { ThemeProvider } from "@/components/ThemeProvider";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { CountryThemeController } from "@/components/CountryThemeController";
+import { AutoTranslateController } from "@/components/AutoTranslateController";
 import { I18nProvider } from "@/lib/i18n";
 import { SyncStatus } from "@/components/SyncStatus";
 import { ConflictBadge } from "@/components/ConflictBadge";
@@ -811,6 +812,7 @@ function App() {
   return (
     <AppErrorBoundary>
       <I18nProvider>
+        <AutoTranslateController />
         <QueryClientProvider client={queryClient}>
           <CountryThemeController />
           <UnauthenticatedUrlGuard />
