@@ -255,16 +255,31 @@ export function hasPermission(
       (Array.isArray(scope.facilities) && scope.facilities.length > 0);
 
     if (hasExplicitScope) {
-      // Check explicit scopes
+      // Check explicit scopes, capped by role granularity so facility staff
+      // whose dataAccessScope stores their parent district/province hierarchy
+      // cannot write to sibling facilities across the district/province.
+      const isProvincialRole = activeRoles.some((r) =>
+        ["provincial_coordinator", "provincial_partner"].includes(String(r)),
+      );
+      const isDistrictRole = activeRoles.some((r) =>
+        ["district_manager", "district_epi_officer", "district_partner"].includes(String(r)),
+      );
+      const isFacilityOnlyRole =
+        !isProvincialRole &&
+        !isDistrictRole &&
+        activeRoles.some((r) =>
+          ["facility_in_charge", "facility_clerk", "facility_partner", "chw", "chw_supervisor", "vaccinator"].includes(String(r)),
+        );
+
       let isAllowed = false;
 
       if (context.facilityId && Array.isArray(scope.facilities) && scope.facilities.includes(Number(context.facilityId))) {
         isAllowed = true;
       }
-      if (context.districtId && Array.isArray(scope.districts) && scope.districts.includes(Number(context.districtId))) {
+      if (!isFacilityOnlyRole && context.districtId && Array.isArray(scope.districts) && scope.districts.includes(Number(context.districtId))) {
         isAllowed = true;
       }
-      if (context.provinceId && Array.isArray(scope.provinces) && scope.provinces.includes(Number(context.provinceId))) {
+      if (!isFacilityOnlyRole && !isDistrictRole && context.provinceId && Array.isArray(scope.provinces) && scope.provinces.includes(Number(context.provinceId))) {
         isAllowed = true;
       }
 

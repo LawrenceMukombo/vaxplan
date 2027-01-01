@@ -169,13 +169,18 @@ export function evaluateLqasLot(input: LqasLotInput): LqasLotEvaluation {
   let alphaBetaRisk: AlphaBetaRiskBand = "low_le_10";
   let recommendedAction = "";
 
-  if (input.protocol === "who_sia_60") {
+  if (vaccinated > sampled) {
+    status = "fail";
+    decisionRuleUsed = input.sampleSize;
+    maxUnvaccinatedAllowed = 0;
+    recommendedAction = "Invalid data: vaccinated count exceeds sampled count. Audit tally sheet before classifying.";
+  } else if (input.protocol === "who_sia_60") {
     // WHO SIA 60-child LQAS: <=3 unvaccinated Pass (>=90%), 4-8 Intermediate (80-89%), >=9 Fail (<80%)
     decisionRuleUsed = Math.max(0, sampled - 3);
     maxUnvaccinatedAllowed = 3;
-    if (sampled === 0) {
+    if (sampled === 0 || sampled < Math.min(20, input.sampleSize)) {
       status = "fail";
-      recommendedAction = "Incomplete lot — conduct 6x10 cluster survey before classifying.";
+      recommendedAction = `Incomplete lot (${sampled}/${input.sampleSize}) — complete the 6x10 cluster survey before passing.`;
     } else if (unvaccinated <= 3) {
       status = "pass";
       recommendedAction = "Passed at >=90% WHO benchmark. Maintain routine surveillance & close out lot.";
@@ -190,9 +195,9 @@ export function evaluateLqasLot(input: LqasLotInput): LqasLotEvaluation {
     // WHO MLM Module 13 Intra-Campaign RCM: 20 households, >2 unvaccinated = Fail
     decisionRuleUsed = Math.max(0, sampled - 2);
     maxUnvaccinatedAllowed = 2;
-    if (sampled === 0) {
+    if (sampled === 0 || sampled < Math.min(10, input.sampleSize)) {
       status = "fail";
-      recommendedAction = "Incomplete RCM — inspect 20 households in highest-risk neighborhoods.";
+      recommendedAction = `Incomplete RCM (${sampled}/${input.sampleSize}) — inspect 20 households in highest-risk neighborhoods before passing.`;
     } else if (unvaccinated <= 2) {
       status = "pass";
       recommendedAction = "RCM Passed (<=2 unvaccinated in 20 HH). Team sweep quality acceptable.";
@@ -339,14 +344,14 @@ export function evaluateMultiLotBatch(lots: LqasLotInput[]): MultiLotBatchSummar
     if (ev.qcFlags.length > 0) qcIssueCount++;
 
     const w = hasWeights ? (lot.lotPopulation && lot.lotPopulation > 0 ? lot.lotPopulation : 1) / totalWeight : 1 / totalLots;
-    const p = ev.sampledCount > 0 ? ev.vaccinatedCount / ev.sampledCount : 0;
+    const p = ev.sampledCount > 0 ? Math.min(1, Math.max(0, ev.vaccinatedCount / ev.sampledCount)) : 0;
     weightedP += w * p;
     if (ev.sampledCount > 1) {
       weightedVar += (w * w * p * (1 - p)) / ev.sampledCount;
     }
   });
 
-  const se = Math.sqrt(weightedVar);
+  const se = Math.sqrt(Math.max(0, weightedVar));
   const weightedCoveragePct = Number((weightedP * 100).toFixed(1));
   const ci95LowerPct = Number((Math.max(0, weightedP - 1.96 * se) * 100).toFixed(1));
   const ci95UpperPct = Number((Math.min(1, weightedP + 1.96 * se) * 100).toFixed(1));

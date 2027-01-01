@@ -760,7 +760,7 @@ export default function SessionPlanning({
         status: "planned",
         approvalStatus: "draft",
         facilityId: user?.facilityId ?? undefined,
-        microplanId: undefined as any,
+        microplanId: (lockedMicroplanId ?? undefined) as any,
         scheduledDate: undefined as any,
       });
       // Task #100 — clear the auto-attached village chips so they don't leak

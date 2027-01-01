@@ -11163,8 +11163,8 @@ export async function registerRoutes(
    */
   app.post("/api/his/push-client/:id", isAuthenticated, requireTenant, loadRole, requireHisRole, async (req: any, res) => {
     try {
-      const clientId = parseInt(req.params.id);
-      if (isNaN(clientId)) return res.status(400).json({ message: "Invalid client ID" });
+      const clientId = String(req.params.id || "").trim();
+      if (!clientId) return res.status(400).json({ message: "Invalid client ID" });
 
       const { integrationId } = z.object({ integrationId: z.string().min(1) }).parse(req.body);
 
@@ -12073,6 +12073,12 @@ export async function registerRoutes(
         payload.mobilizationActivities = filterByFacility(payload.mobilizationActivities);
         payload.catchments = filterByFacility(payload.catchments);
         payload.coldChainEquipment = filterByFacility(payload.coldChainEquipment);
+        payload.monthlyReports = filterByFacility(payload.monthlyReports);
+        payload.populationData = filterByFacility(payload.populationData);
+        if (Array.isArray(payload.sessionDayPlans) && Array.isArray(payload.sessionPlans)) {
+          const allowedSessionIds = new Set(payload.sessionPlans.map((s: any) => Number(s.id)));
+          payload.sessionDayPlans = payload.sessionDayPlans.filter((dp: any) => allowedSessionIds.has(Number(dp.sessionPlanId)));
+        }
       }
 
       // Redact sensitive national ID numbers (NRC) for non-admin sync replicas
@@ -12132,10 +12138,32 @@ export async function registerRoutes(
         return res.status(403).json({ message: "Forbidden: read-only/partner accounts cannot push offline mutations." });
       }
 
-      // Block governance/approval bypasses via offline sync batch
-      const blockedMutation = mutations.find((m) => /^\/api\/(approvals|admin\/|users|roles|tenants)/i.test(m.url));
-      if (blockedMutation) {
+      // Block governance/approval/vaccine-config bypasses via offline sync batch
+      const blockedMutation = mutations.find((m) => /^\/api\/(approvals|admin\/|users|roles|tenants|vaccines\/config)/i.test(m.url));
+      if (blockedMutation && !req.dbUser?.isPlatformAdmin && role !== "national_admin") {
         return res.status(403).json({ message: `Forbidden: ${blockedMutation.url} cannot be replayed via offline sync.` });
+      }
+      // Block destructive DELETE mutations via offline sync for non-admin/non-in-charge roles
+      const isElevatedForDelete =
+        Boolean(req.dbUser?.isPlatformAdmin) ||
+        ["national_admin", "provincial_coordinator", "district_manager"].includes(role);
+      const blockedDelete = !isElevatedForDelete
+        ? mutations.find(
+            (m) =>
+              m.method === "DELETE" &&
+              /^\/api\/(facilities|villages|microplans|stock-transactions|budget-items|supervision-visits|chvs|staff|catchments)/i.test(m.url),
+          )
+        : undefined;
+      if (blockedDelete) {
+        return res.status(403).json({ message: `Forbidden: role '${role}' cannot replay DELETE ${blockedDelete.url} via offline sync.` });
+      }
+      // Block district/provincial staff from replaying client/session mutations via offline sync
+      const isDistrictOrProv = ["district_manager", "district_epi_officer", "provincial_coordinator"].includes(role);
+      if (isDistrictOrProv && !req.dbUser?.isPlatformAdmin) {
+        const blockedClientMut = mutations.find((m) => /^\/api\/(clients|vaccinations)/i.test(m.url));
+        if (blockedClientMut) {
+          return res.status(403).json({ message: "Forbidden: district/provincial roles cannot replay client registry mutations via offline sync." });
+        }
       }
 
       // Enforce geographic scope on every offline mutation targeting a facility or district
@@ -16440,7 +16468,7 @@ Instructions:
           "image/jpeg": ".jpg",
           "image/jpg": ".jpg",
           "image/gif": ".gif",
-          "image/svg+xml": ".svg",
+          // "image/svg+xml" intentionally blocked to prevent same-origin Stored XSS
           "image/webp": ".webp",
           "video/mp4": ".mp4",
           "video/quicktime": ".mov",

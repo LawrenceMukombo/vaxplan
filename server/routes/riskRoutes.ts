@@ -437,12 +437,6 @@ riskRouter.get("/assessments/:id", async (req: any, res) => {
         .where(and(eq(riskAssessments.id, requestedId), eq(riskAssessments.tenantId, req.tenantId)));
       if (found) {
         assessment = found;
-      } else {
-        const [byUuid] = await db
-          .select()
-          .from(riskAssessments)
-          .where(eq(riskAssessments.id, requestedId));
-        assessment = byUuid;
       }
     }
 
@@ -474,6 +468,7 @@ riskRouter.get("/assessments/:id", async (req: any, res) => {
 });
 
 riskRouter.patch("/assessments/:id", async (req: any, res) => {
+  const role = String(req.dbUser?.role || "").toLowerCase(); if (!req.dbUser?.isPlatformAdmin && !["national_admin","provincial_coordinator","district_manager","epidemiologist","super_admin","superadmin"].includes(role)) return res.status(403).json({ message: "Forbidden: insufficient role to update risk assessment" });
   try {
     const body = req.body || {};
     const updates: Record<string, any> = { updatedAt: new Date() };
@@ -491,14 +486,7 @@ riskRouter.patch("/assessments/:id", async (req: any, res) => {
       .where(and(eq(riskAssessments.id, req.params.id), eq(riskAssessments.tenantId, req.tenantId)))
       .returning();
 
-    if (!updated) {
-      const [byUuid] = await db
-        .update(riskAssessments)
-        .set(updates)
-        .where(eq(riskAssessments.id, req.params.id))
-        .returning();
-      updated = byUuid;
-    }
+
 
     if (!updated) {
       return res.status(404).json({ message: "Assessment not found" });
@@ -511,6 +499,7 @@ riskRouter.patch("/assessments/:id", async (req: any, res) => {
 });
 
 riskRouter.delete("/assessments/:id", async (req: any, res) => {
+  const role = String(req.dbUser?.role || "").toLowerCase(); if (!req.dbUser?.isPlatformAdmin && !["national_admin","provincial_coordinator","super_admin","superadmin"].includes(role)) return res.status(403).json({ message: "Forbidden: only national/provincial administrators may delete risk assessments" });
   try {
     const [deleted] = await db
       .delete(riskAssessments)

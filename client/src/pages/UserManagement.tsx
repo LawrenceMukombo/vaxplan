@@ -220,7 +220,7 @@ function buildImportRows(
     if (!k) return;
     (facGlobal[k] ||= []).push(f.id);
     if (f.districtId != null) (facByDist[`${f.districtId}::${k}`] ||= []).push(f.id);
-    if (f.provinceId != null) (facByProv[`${f.provinceId}::${k}`] ||= []).push(f.id);
+    const fProvId = f.provinceId ?? districts.find((d: any) => Number(d.id) === Number(f.districtId))?.provinceId; if (fProvId != null) (facByProv[`${f.provinceId}::${k}`] ||= []).push(f.id);
   });
   const resolveFacility = (
     name: string,

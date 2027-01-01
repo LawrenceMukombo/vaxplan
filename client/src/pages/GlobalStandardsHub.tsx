@@ -74,12 +74,24 @@ export default function GlobalStandardsHub({ defaultTab = "aefi" }: GlobalStanda
     return Array.from(new Set([...fromSchedule, ...defaults]));
   }, [scheduleAntigens]);
 
+  const { data: districts = [] } = useQuery<any[]>({ queryKey: ["/api/districts"] });
+  const districtProvinceMap = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const d of districts) m.set(Number(d.id), Number(d.provinceId));
+    return m;
+  }, [districts]);
+
   const scopedFacilities = useMemo(() => {
     if (geoFacilityId) return facilities.filter((f) => Number(f.id) === geoFacilityId);
     if (geoDistrictId) return facilities.filter((f) => Number(f.districtId) === geoDistrictId);
-    if (geoProvinceId) return facilities.filter((f) => Number(f.provinceId) === geoProvinceId);
+    if (geoProvinceId) {
+      return facilities.filter((f) => {
+        const provId = f.provinceId ?? districtProvinceMap.get(Number(f.districtId));
+        return Number(provId) === geoProvinceId;
+      });
+    }
     return facilities;
-  }, [facilities, geoProvinceId, geoDistrictId, geoFacilityId]);
+  }, [facilities, districtProvinceMap, geoProvinceId, geoDistrictId, geoFacilityId]);
 
   // Phase 3 live queries
   const { data: aefiList = [], isLoading: aefiLoading } = useQuery<any[]>({ queryKey: ["/api/aefi"] });

@@ -444,14 +444,23 @@ export async function broadcastSessionAlerts(
     LIMIT 1
   `);
 
-  const session = (sessionRows as any).rows?.[0] || {
-    id: sessionId,
-    name: `Outreach Session #${sessionId}`,
-    scheduled_date: new Date(),
-    session_type: "outreach",
-    target_population: 45,
-    facility_name: "Community Outreach Post",
-  };
+  const session = (sessionRows as any).rows?.[0];
+  if (!session) {
+    return {
+      success: false,
+      sessionId,
+      sessionName: `Session #${sessionId}`,
+      sessionDate: new Date().toISOString().slice(0, 10),
+      locationName: "Unknown",
+      language,
+      totalCaregiversFound: 0,
+      sentCount: 0,
+      failedCount: 0,
+      sampleMessage: "",
+      dryRun,
+      warnings: [`Session #${sessionId} was not found in this tenant; broadcast aborted to prevent untargeted SMS.`],
+    };
+  }
 
   const sessionName = session.name || `Outreach Session #${sessionId}`;
   const sessionDate = session.scheduled_date

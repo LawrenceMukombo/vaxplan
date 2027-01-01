@@ -197,7 +197,7 @@ export async function autoDelineateDistrictCatchments(tenantId: string, district
               ''
             )) = LOWER(COALESCE((SELECT name FROM districts WHERE id = $2 AND tenant_id = $1 LIMIT 1), ''))
         ),
-        (SELECT ST_Expand(ST_Extent(pt), 0.12) FROM dist_facilities)
+        (SELECT ST_SetSRID(ST_Expand(ST_Extent(pt), 0.12)::geometry, 4326) FROM dist_facilities)
       ) AS geom
     ),
     voronoi_cells AS (
@@ -309,9 +309,13 @@ export async function computeDistrictOutreachOptimization(
   );
 
   const unserved: UnservedVillagePoint[] = rows.rows
-    .filter((r: any) => (Number(r.nearest_km) || 0) >= minDistanceKm || r.is_htr === true)
+    .filter((r: any) => {
+      const nearestKm = r.nearest_km == null ? Infinity : Number(r.nearest_km);
+      return nearestKm >= minDistanceKm || r.is_htr === true;
+    })
     .map((r: any) => {
       const pop = Number(r.population) || 120;
+      const nearestKm = r.nearest_km == null ? minDistanceKm : Number(r.nearest_km);
       return {
         id: Number(r.id),
         name: String(r.name),
@@ -319,7 +323,7 @@ export async function computeDistrictOutreachOptimization(
         longitude: Number(r.lng),
         population: pop,
         zeroDoseEstimate: Math.max(1, Math.round(pop * 0.04 * 0.15)),
-        distanceToNearestFacilityKm: Number((Number(r.nearest_km) || minDistanceKm).toFixed(2)),
+        distanceToNearestFacilityKm: Number(nearestKm.toFixed(2)),
       };
     });
 
@@ -564,7 +568,10 @@ export async function detectAndResolvePolygonCollisions(
         ),
         diffed AS (
           SELECT ST_SimplifyPreserveTopology(
-            ST_MakeValid(ST_Difference(g_secondary, ST_Buffer(g_primary, 0))),
+            ST_CollectionExtract(
+              ST_MakeValid(ST_Difference(g_secondary, ST_Buffer(g_primary, 0))),
+              3
+            ),
             0.0001
           ) AS cleaned_geom
           FROM geoms
@@ -572,7 +579,11 @@ export async function detectAndResolvePolygonCollisions(
         )
         UPDATE gis_polygons
         SET
-          geometry = ST_AsGeoJSON((SELECT cleaned_geom FROM diffed), 6)::jsonb,
+          geometry = CASE
+            WHEN (geometry::jsonb ? 'geometry')
+              THEN jsonb_set(geometry::jsonb, '{geometry}', ST_AsGeoJSON((SELECT cleaned_geom FROM diffed), 6)::jsonb)
+            ELSE ST_AsGeoJSON((SELECT cleaned_geom FROM diffed), 6)::jsonb
+          END,
           updated_at = NOW()
         WHERE id = $2
           AND tenant_id = $3

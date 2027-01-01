@@ -534,6 +534,7 @@ export function registerMicroplanRoutes(app: Express) {
       if (Number.isNaN(planId)) return res.status(400).json({ message: "Invalid plan ID" });
       const plan = await storage.getMicroplan(req.tenantId, planId);
       if (!plan) return res.status(404).json({ message: "Master microplan not found" });
+      if (!(await userCanAccessGeo(req.dbUser, req.tenantId, { facilityId: plan.facilityId }))) return res.status(403).json({ message: "Forbidden: microplan outside your scope" });
       if (plan.status === "draft") {
         try {
           await createMicroplanVersion(db as any, {
@@ -561,6 +562,7 @@ export function registerMicroplanRoutes(app: Express) {
       if (Number.isNaN(planId)) return res.status(400).json({ message: "Invalid plan ID" });
       const plan = await storage.getMicroplan(req.tenantId, planId);
       if (!plan) return res.status(404).json({ message: "Master microplan not found" });
+      if (!(await userCanAccessGeo(req.dbUser, req.tenantId, { facilityId: plan.facilityId }))) return res.status(403).json({ message: "Forbidden: microplan outside your scope" });
       const eventType = req.body?.eventType || "draft_edited";
       const version = await createMicroplanVersion(db as any, {
         tenantId: req.tenantId,
@@ -644,9 +646,16 @@ export function registerMicroplanRoutes(app: Express) {
   });
 
   // ─── Denominator Harmonisation ──────────────────────────
-  app.get("/api/microplans/:id/denominator-scenario", ...auth, async (req, res) => {
+  app.get("/api/microplans/:id/denominator-scenario", ...auth, async (req: any, res) => {
     try {
-      const scenario = await DenominatorHarmonisationService.getActiveScenario(parseInt(req.params.id));
+      const microplanId = parseInt(req.params.id);
+      if (Number.isNaN(microplanId)) return res.status(400).json({ message: "Invalid microplan ID" });
+      const plan = await storage.getMicroplan(req.tenantId, microplanId);
+      if (!plan) return res.status(404).json({ message: "Microplan not found" });
+      if (!(await userCanAccessGeo(req.dbUser, req.tenantId, { facilityId: plan.facilityId }))) {
+        return res.status(403).json({ message: "Forbidden: microplan outside your geographic scope" });
+      }
+      const scenario = await DenominatorHarmonisationService.getActiveScenario(microplanId);
       if (!scenario) return res.status(404).json({ message: "No active scenario found" });
       res.json(scenario);
     } catch (e) {
@@ -655,17 +664,30 @@ export function registerMicroplanRoutes(app: Express) {
     }
   });
 
-  app.post("/api/microplans/:id/denominator-scenario", ...auth, async (req, res) => {
+  app.post("/api/microplans/:id/denominator-scenario", ...auth, async (req: any, res) => {
     try {
-      const userId = (req as any).dbUser?.id;
+      const userId = req.dbUser?.id;
       const microplanId = parseInt(req.params.id);
+      if (Number.isNaN(microplanId)) return res.status(400).json({ message: "Invalid microplan ID" });
+      const plan = await storage.getMicroplan(req.tenantId, microplanId);
+      if (!plan) return res.status(404).json({ message: "Microplan not found" });
+      if (!(await userCanAccessGeo(req.dbUser, req.tenantId, { facilityId: plan.facilityId }))) {
+        return res.status(403).json({ message: "Forbidden: microplan outside your geographic scope" });
+      }
+      const role = String(req.dbUser?.role || "").toLowerCase();
+      if (!req.dbUser?.isPlatformAdmin && (role.endsWith("_partner") || role === "viewer" || role === "auditor")) {
+        return res.status(403).json({ message: "Forbidden: read-only account cannot generate denominator scenarios" });
+      }
       const { facilityId, selectedSource, parentTotalPopulation } = req.body;
-      if (!selectedSource || !facilityId) return res.status(400).json({ message: "Missing required fields" });
+      const targetFacilityId = Number(facilityId || plan.facilityId);
+      if (!selectedSource || !targetFacilityId || targetFacilityId !== Number(plan.facilityId)) {
+        return res.status(400).json({ message: "Missing or mismatched facilityId/selectedSource" });
+      }
 
       const scenario = await DenominatorHarmonisationService.generateScenario({
         microplanId,
-        tenantId: (req as any).tenantId,
-        facilityId,
+        tenantId: req.tenantId,
+        facilityId: targetFacilityId,
         selectedSource,
         parentTotalPopulation,
         userId,

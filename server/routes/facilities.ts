@@ -692,6 +692,7 @@ export function registerFacilityRoutes(app: Express) {
 
   app.patch("/api/facilities/:id", ...auth, async (req: any, res) => {
     try {
+      const caller = req.dbUser; const canEditFac = caller?.isPlatformAdmin || FACILITY_AUTHOR_ROLES.includes(caller?.role) || hasPermission(caller?.role, "manage_facilities") || caller?.role === "facility_in_charge"; if (!canEditFac) return res.status(403).json({ message: "Forbidden: insufficient role to edit health facility" });
       const entityId = parseInt(req.params.id);
       const oldFacility = await storage.getFacility(req.tenantId, entityId);
       if (!oldFacility) return res.status(404).json({ message: "Facility not found" });
@@ -738,6 +739,7 @@ export function registerFacilityRoutes(app: Express) {
 
   app.delete("/api/facilities/:id", ...auth, async (req: any, res) => {
     try {
+      const caller = req.dbUser; const canDelFac = caller?.isPlatformAdmin || FACILITY_AUTHOR_ROLES.includes(caller?.role) || hasPermission(caller?.role, "manage_facilities"); if (!canDelFac) return res.status(403).json({ message: "Forbidden: insufficient role to delete health facility" });
       const entityId = parseInt(req.params.id);
       const oldFacility = await storage.getFacility(req.tenantId, entityId);
       if (!oldFacility) return res.status(404).json({ message: "Facility not found" });

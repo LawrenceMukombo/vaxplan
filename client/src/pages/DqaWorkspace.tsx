@@ -74,7 +74,14 @@ export default function DqaWorkspace() {
   const queryClient = useQueryClient();
 
   const { data: facilities = [] } = useQuery<any[]>({ queryKey: ["/api/facilities"] });
+  const { data: districts = [] } = useQuery<any[]>({ queryKey: ["/api/districts"] });
   const { data: dqaList = [], isLoading } = useQuery<any[]>({ queryKey: ["/api/dqa"] });
+
+  const districtProvinceMap = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const d of districts) m.set(Number(d.id), Number(d.provinceId));
+    return m;
+  }, [districts]);
 
   const facilityMap = useMemo(() => {
     const m = new Map<number, string>();
@@ -93,9 +100,14 @@ export default function DqaWorkspace() {
     let list = facilities;
     if (geoFacilityId) return list.filter((f) => Number(f.id) === geoFacilityId);
     if (geoDistrictId) return list.filter((f) => Number(f.districtId) === geoDistrictId);
-    if (geoProvinceId) return list.filter((f) => Number(f.provinceId) === geoProvinceId);
+    if (geoProvinceId) {
+      return list.filter((f) => {
+        const provId = f.provinceId ?? districtProvinceMap.get(Number(f.districtId));
+        return Number(provId) === geoProvinceId;
+      });
+    }
     return list;
-  }, [facilities, geoProvinceId, geoDistrictId, geoFacilityId]);
+  }, [facilities, districtProvinceMap, geoProvinceId, geoDistrictId, geoFacilityId]);
 
   const filteredDqaList = useMemo(() => {
     if (!geoFacilityId && !geoDistrictId && !geoProvinceId) return dqaList;

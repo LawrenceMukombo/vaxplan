@@ -302,7 +302,7 @@ export async function pullChanges(
     const firstVillage = await db
       .select({ id: villages.id, createdAt: villages.createdAt })
       .from(villages)
-      .where(tenantFilter(villages))
+      .where(eq(villages.tenantId, tenantId))
       .orderBy(villages.id)
       .limit(1);
     if (firstVillage.length > 0) {

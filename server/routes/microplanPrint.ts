@@ -17,7 +17,7 @@ export function buildMicroplanPrintHtml(options: MicroplanPrintOptions): string 
   const format = sizes[options.format] ? options.format : "A4";
   const size = sizes[format];
   const title = escapeHtml(options.title);
-  const titleJson = JSON.stringify(options.title).replaceAll("<", "\\u003c");
+  const titleJson = JSON.stringify(title).replaceAll("<", "\\u003c");
   const lat = Number.isFinite(options.latitude) ? options.latitude : -6.314;
   const lng = Number.isFinite(options.longitude) ? options.longitude : 143.956;
   const zoom = Number.isInteger(options.zoom) && options.zoom >= 0 && options.zoom <= 22 ? options.zoom : 12;

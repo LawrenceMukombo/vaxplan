@@ -143,7 +143,7 @@ export async function runMicroplanApprovalCron(now: Date = new Date()): Promise<
               ));
 
             const targets = districtUsers.filter((u: any) =>
-              ["district_coordinator", "district_supervisor", "national_admin", "provincial_coordinator"].includes(u.role)
+              ["district_manager", "district_epi_officer", "district_coordinator", "district_supervisor", "national_admin", "provincial_coordinator"].includes(u.role)
             );
 
             for (const u of targets) {

@@ -46,26 +46,9 @@ function requireCatalogueEditPermission() {
           return res.status(401).json({ message: "Authentication required" });
         }
         const role = String(user.role || "").toLowerCase();
-        const allowedRoles = [
-          "national_admin",
-          "superadmin",
-          "super_admin",
-          "admin",
-          "provincial_coordinator",
-          "district_manager",
-          "facility_in_charge",
-          "epidemiologist",
-          "health_informatics_officer",
-          "gis_specialist",
-          "planner"
-        ];
+        if (user.isPlatformAdmin) return next();
+        const allowedRoles = ["national_admin", "superadmin", "super_admin", "admin", "epidemiologist", "health_informatics_officer"];
         if (allowedRoles.includes(role)) {
-          return next();
-        }
-        const hasManageUsers = hasPermission(user, "manage_users", { activeTenantId: req.tenantId });
-        const hasManageStock = hasPermission(user, "manage_stock", { activeTenantId: req.tenantId });
-        const hasApprovePlans = hasPermission(user, "approve_plans", { activeTenantId: req.tenantId });
-        if (hasManageUsers || hasManageStock || hasApprovePlans) {
           return next();
         }
         return res.status(403).json({ message: "Permission required to modify national immunization schedule" });
@@ -387,14 +370,14 @@ router.patch("/schedules/:id", isAuthenticated, requireTenant, requireCatalogueE
       data.approvalStatus = validApprovalStatuses.includes(rawData.approvalStatus) ? rawData.approvalStatus : "approved";
     }
 
-    const [existing] = await db.select().from(catalogueScheduleDoses).where(eq(catalogueScheduleDoses.id, id));
+    const [existing] = await db.select().from(catalogueScheduleDoses).where(and(eq(catalogueScheduleDoses.id, id), eq(catalogueScheduleDoses.tenantId, req.tenantId)));
     if (!existing) {
       return res.status(404).json({ message: "Schedule dose not found" });
     }
 
     const [updated] = await db.update(catalogueScheduleDoses)
       .set(data)
-      .where(eq(catalogueScheduleDoses.id, id))
+      .where(and(eq(catalogueScheduleDoses.id, id), eq(catalogueScheduleDoses.tenantId, req.tenantId)))
       .returning();
 
     res.json(updated);

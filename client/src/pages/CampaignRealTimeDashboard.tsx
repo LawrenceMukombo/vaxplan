@@ -387,16 +387,28 @@ export default function CampaignRealTimeDashboard() {
     }, 500);
   };
 
-  // Filtered sheets by campaign and cascade filter
+  // Filtered sheets by campaign and cascade filter (normalize tenant-suffixed IDs so Summary Sheets match live)
   const campaignSheets = useMemo(() => {
-    let result = summarySheets.filter((s) => s.campaignId === activeCampaign.id);
+    const normCampaignKey = (id: string) =>
+      String(id || "").toLowerCase().replace(new RegExp(`-${effectiveCountryCode.toLowerCase()}-`), "-");
+    const activeNorm = normCampaignKey(activeCampaign.id);
+    let result = summarySheets.filter(
+      (s) => s.campaignId === activeCampaign.id || normCampaignKey(s.campaignId) === activeNorm,
+    );
     if (selectedCascadeFacilityId) {
-      result = result.filter((s) => s.facilityId === selectedCascadeFacilityId);
+      result = result.filter((s) => Number(s.facilityId) === Number(selectedCascadeFacilityId));
     } else if (selectedCascadeDistrictId) {
-      result = result.filter((s) => s.districtId === selectedCascadeDistrictId);
+      result = result.filter((s) => Number(s.districtId) === Number(selectedCascadeDistrictId));
+    } else if (selectedCascadeProvinceId) {
+      const distIdsInProv = new Set(
+        (dbDistricts || [])
+          .filter((d: any) => Number(d.provinceId) === Number(selectedCascadeProvinceId))
+          .map((d: any) => Number(d.id)),
+      );
+      result = result.filter((s) => distIdsInProv.has(Number(s.districtId)));
     }
     return result;
-  }, [summarySheets, activeCampaign.id, selectedCascadeFacilityId, selectedCascadeDistrictId]);
+  }, [summarySheets, activeCampaign.id, effectiveCountryCode, selectedCascadeFacilityId, selectedCascadeDistrictId, selectedCascadeProvinceId, dbDistricts]);
 
   // Aggregate stats based on active scope
   const totalVaccinatedToDate = useMemo(() => {

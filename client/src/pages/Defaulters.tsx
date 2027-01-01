@@ -441,7 +441,7 @@ export default function Defaulters() {
   //   driversFilled >= 1 &&
   //   correctiveActions.trim().length >= 5;
   const formValid =
-    totalOverdue > 0 &&
+    
     canWriteReview &&
     driversFilled >= 1 &&
     correctiveActions.trim().length >= 5;

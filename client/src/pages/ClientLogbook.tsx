@@ -399,25 +399,30 @@ const getAICatchUpPlan = (client: Client, vaccinations: ClientVaccination[]) => 
   const parsedVax = new Map<string, Date>();
   (vaccinations || []).forEach((v) => {
     if (v.vaccineName) {
-      const nameNorm = v.vaccineName.toUpperCase();
-      if (nameNorm.includes("BCG")) parsedVax.set("BCG", new Date(v.administeredDate));
-      else if (nameNorm.includes("PENTA 1")) parsedVax.set("PENTA_1", new Date(v.administeredDate));
-      else if (nameNorm.includes("PENTA 2")) parsedVax.set("PENTA_2", new Date(v.administeredDate));
-      else if (nameNorm.includes("PENTA 3")) parsedVax.set("PENTA_3", new Date(v.administeredDate));
-      else if (nameNorm.includes("OPV 0")) parsedVax.set("OPV_0", new Date(v.administeredDate));
-      else if (nameNorm.includes("OPV 1")) parsedVax.set("OPV_1", new Date(v.administeredDate));
-      else if (nameNorm.includes("OPV 2")) parsedVax.set("OPV_2", new Date(v.administeredDate));
-      else if (nameNorm.includes("OPV 3")) parsedVax.set("OPV_3", new Date(v.administeredDate));
-      else if (nameNorm.includes("ROTA 1")) parsedVax.set("ROTA_1", new Date(v.administeredDate));
-      else if (nameNorm.includes("ROTA 2")) parsedVax.set("ROTA_2", new Date(v.administeredDate));
-      else if (nameNorm.includes("ROTA 3")) parsedVax.set("ROTA_3", new Date(v.administeredDate));
-      else if (nameNorm.includes("PCV 1")) parsedVax.set("PCV_1", new Date(v.administeredDate));
-      else if (nameNorm.includes("PCV 2")) parsedVax.set("PCV_2", new Date(v.administeredDate));
-      else if (nameNorm.includes("PCV 3")) parsedVax.set("PCV_3", new Date(v.administeredDate));
-      else if (nameNorm.includes("IPV 1")) parsedVax.set("IPV_1", new Date(v.administeredDate));
-      else if (nameNorm.includes("IPV 2")) parsedVax.set("IPV_2", new Date(v.administeredDate));
-      else if (nameNorm.includes("MR 1")) parsedVax.set("MR_1", new Date(v.administeredDate));
-      else if (nameNorm.includes("MR 2")) parsedVax.set("MR_2", new Date(v.administeredDate));
+      const canon = canonicalDoseCode(v.vaccineName);
+      if (canon) {
+        parsedVax.set(canon, new Date(v.administeredDate));
+      } else {
+        const nameNorm = v.vaccineName.toUpperCase().replace(/[-_]/g, " ");
+        if (nameNorm.includes("BCG")) parsedVax.set("BCG", new Date(v.administeredDate));
+        else if (/(PENTA|PENTAVALENT|DPT).*1/.test(nameNorm)) parsedVax.set("PENTA_1", new Date(v.administeredDate));
+        else if (/(PENTA|PENTAVALENT|DPT).*2/.test(nameNorm)) parsedVax.set("PENTA_2", new Date(v.administeredDate));
+        else if (/(PENTA|PENTAVALENT|DPT).*3/.test(nameNorm)) parsedVax.set("PENTA_3", new Date(v.administeredDate));
+        else if (/OPV.*0/.test(nameNorm)) parsedVax.set("OPV_0", new Date(v.administeredDate));
+        else if (/OPV.*1/.test(nameNorm)) parsedVax.set("OPV_1", new Date(v.administeredDate));
+        else if (/OPV.*2/.test(nameNorm)) parsedVax.set("OPV_2", new Date(v.administeredDate));
+        else if (/OPV.*3/.test(nameNorm)) parsedVax.set("OPV_3", new Date(v.administeredDate));
+        else if (/ROTA.*1/.test(nameNorm)) parsedVax.set("ROTA_1", new Date(v.administeredDate));
+        else if (/ROTA.*2/.test(nameNorm)) parsedVax.set("ROTA_2", new Date(v.administeredDate));
+        else if (/ROTA.*3/.test(nameNorm)) parsedVax.set("ROTA_3", new Date(v.administeredDate));
+        else if (/PCV.*1/.test(nameNorm)) parsedVax.set("PCV_1", new Date(v.administeredDate));
+        else if (/PCV.*2/.test(nameNorm)) parsedVax.set("PCV_2", new Date(v.administeredDate));
+        else if (/PCV.*3/.test(nameNorm)) parsedVax.set("PCV_3", new Date(v.administeredDate));
+        else if (/IPV.*1/.test(nameNorm)) parsedVax.set("IPV_1", new Date(v.administeredDate));
+        else if (/IPV.*2/.test(nameNorm)) parsedVax.set("IPV_2", new Date(v.administeredDate));
+        else if (/(MEASLES|MR).*1/.test(nameNorm)) parsedVax.set("MR_1", new Date(v.administeredDate));
+        else if (/(MEASLES|MR).*2/.test(nameNorm)) parsedVax.set("MR_2", new Date(v.administeredDate));
+      }
     }
   });
 
@@ -743,19 +748,23 @@ const getAntigenStatus = (config: any, client: any, vaccinations: any[]) => {
     }
 
     if (seriesName && doseNum > 1) {
-      const hasPrev = vaccinations.some(v => {
-        const vName = v.vaccineName?.toUpperCase() || "";
+      const prevCanonical = `${seriesName}_${doseNum - 1}`;
+      const matchesPrev = (v: any) => {
+        const canon = canonicalDoseCode(v.vaccineName || "");
+        if (canon && canon === prevCanonical) return true;
+        const vName = (v.vaccineName || "").toUpperCase();
+        if (seriesName === "MR") return (vName.includes("MEASLES") || vName.includes("MR")) && vName.includes(String(doseNum - 1));
+        if (seriesName === "PENTA") return (vName.includes("PENTA") || vName.includes("DPT")) && vName.includes(String(doseNum - 1));
+        if (seriesName === "ROTA") return vName.includes("ROTA") && vName.includes(String(doseNum - 1));
         return vName.includes(seriesName) && vName.includes(String(doseNum - 1));
-      });
+      };
+      const hasPrev = vaccinations.some(matchesPrev);
 
       if (!hasPrev) {
         return { status: "later", disabled: true, label: `Req ${seriesName} ${doseNum - 1}` };
       }
 
-      const prevDoseRecord = vaccinations.find(v => {
-        const vName = v.vaccineName?.toUpperCase() || "";
-        return vName.includes(seriesName) && vName.includes(String(doseNum - 1));
-      });
+      const prevDoseRecord = vaccinations.find(matchesPrev);
       if (prevDoseRecord) {
         const prevDate = new Date(prevDoseRecord.administeredDate);
         const minGapDate = new Date(prevDate.getTime() + 4 * 7 * 24 * 60 * 60 * 1000);

@@ -41,6 +41,7 @@ import { useToast } from "@/hooks/use-toast";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { apiRequest, queryClient } from "@/lib/queryClient";
+import { escapeHtml } from "@shared/html";
 
 import {
   Package,
@@ -628,7 +629,7 @@ export default function StockLedger() {
       if (selectedFacilityId !== null && Number(tx.facilityId) !== selectedFacilityId) return false;
       if (selectedProductId !== null && tx.productId !== selectedProductId) return false;
       
-      if (filterBatchNumber && !tx.batchNumber.toLowerCase().includes(filterBatchNumber.toLowerCase())) return false;
+      if (filterBatchNumber && !(tx.batchNumber || "").toLowerCase().includes(filterBatchNumber.toLowerCase())) return false;
       if (filterTransactionType !== "all" && tx.transactionType !== filterTransactionType) return false;
       if (filterVvmStatus !== "all" && String(tx.vvmStatus) !== filterVvmStatus) return false;
       if (filterUser && !tx.recordedByUserId?.toLowerCase().includes(filterUser.toLowerCase())) return false;
@@ -783,15 +784,15 @@ export default function StockLedger() {
                 <tbody>
                   ${exportData.map(row => `
                     <tr>
-                      <td>${row.Date}</td>
-                      <td>${row.Product}</td>
-                      <td>${row.Type}</td>
-                      <td>${row.Quantity}</td>
-                      <td>${row.Batch}</td>
-                      <td>${row.Expiry}</td>
-                      <td>${row.VVM}</td>
-                      <td>${row.Recipient}</td>
-                      <td>${row.Balance}</td>
+                      <td>${escapeHtml(row.Date)}</td>
+                      <td>${escapeHtml(row.Product)}</td>
+                      <td>${escapeHtml(row.Type)}</td>
+                      <td>${escapeHtml(row.Quantity)}</td>
+                      <td>${escapeHtml(row.Batch)}</td>
+                      <td>${escapeHtml(row.Expiry)}</td>
+                      <td>${escapeHtml(row.VVM)}</td>
+                      <td>${escapeHtml(row.Recipient)}</td>
+                      <td>${escapeHtml(row.Balance)}</td>
                     </tr>
                   `).join("")}
                 </tbody>

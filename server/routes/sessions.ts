@@ -276,7 +276,7 @@ export function registerSessionRoutes(app: Express) {
       res.status(500).json({
         message: "Failed to fetch session villages",
         error: safeErrorMessage(error, "Unable to load session villages"),
-        stack: error.stack,
+        code: "INTERNAL_ERROR",
       });
     }
   });

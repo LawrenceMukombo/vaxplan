@@ -7362,14 +7362,14 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
                 <div class="p-2 text-xs font-sans space-y-1">
                   <div class="font-bold text-primary flex items-center gap-1">
                     <span class="inline-block w-2 h-2 rounded-full bg-violet-600"></span>
-                    ${name}
+                    ${escapeHtml(String(name))}
                   </div>
                   <div class="text-[10px] text-muted-foreground">GRID3 Physical Footprint</div>
                   <div class="border-t pt-1 flex flex-col gap-0.5 mt-1 text-foreground">
-                    <div><strong>Type:</strong> ${props.type || 'N/A'}</div>
-                    <div><strong>Buildings:</strong> ${count} units</div>
-                    <div><strong>Built Area:</strong> ${area} m²</div>
-                    <div><strong>Source:</strong> ${props.source || 'CIESIN'}</div>
+                    <div><strong>Type:</strong> ${escapeHtml(String(props.type || 'N/A'))}</div>
+                    <div><strong>Buildings:</strong> ${escapeHtml(String(count))} units</div>
+                    <div><strong>Built Area:</strong> ${escapeHtml(String(area))} m²</div>
+                    <div><strong>Source:</strong> ${escapeHtml(String(props.source || 'CIESIN'))}</div>
                   </div>
                 </div>
               `, { maxWidth: 200 });
@@ -7960,7 +7960,7 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
                       },
                       mouseout: (e) => {
                         const l = e.target;
-                        l.setStyle(getBoundaryStyle(b.adminLevel, mode)); // Restores exact level style dynamically
+                        l.setStyle(choroplethStyleFn ? choroplethStyleFn(feature) : getBoundaryStyle(b.adminLevel, mode)); // Restores exact level or choropleth style
                       },
                     });
                   }}
@@ -11684,19 +11684,36 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
               size="sm"
               disabled={!selectedParentFacilityId || !newSessionName || !newSessionDate || createSessionPlanMutation.isPending}
               onClick={() => {
-                if (!mapClickDetails || !selectedParentFacilityId) return;
-                const lat = mapClickDetails.lat;
-                const lng = mapClickDetails.lng;
-
-                // Construct closed polygon geofence representing centroid coordinate default
-                const radiusDegrees = 0.005; // ~500m geofence outline
-                const coordinates = [[
-                  [lng - radiusDegrees, lat - radiusDegrees],
-                  [lng + radiusDegrees, lat - radiusDegrees],
-                  [lng + radiusDegrees, lat + radiusDegrees],
-                  [lng - radiusDegrees, lat + radiusDegrees],
-                  [lng - radiusDegrees, lat - radiusDegrees]
-                ]];
+                if (!selectedParentFacilityId) return;
+                let geojsonPayload: any = null;
+                const toLngLat = (pt: any): [number, number] =>
+                  Array.isArray(pt) ? [Number(pt[1]), Number(pt[0])] : [Number(pt.lng), Number(pt.lat)];
+                if (sessionPolygonPoints.length >= 3 && newSessionType !== "mobile") {
+                  const ring = sessionPolygonPoints.map(toLngLat);
+                  ring.push(ring[0]);
+                  geojsonPayload = { type: "Polygon", coordinates: [ring] };
+                } else if (sessionPolygonPoints.length >= 2) {
+                  geojsonPayload = {
+                    type: "LineString",
+                    coordinates: sessionPolygonPoints.map(toLngLat),
+                  };
+                } else if (mapClickDetails) {
+                  const lat = mapClickDetails.lat;
+                  const lng = mapClickDetails.lng;
+                  const radiusDegrees = 0.005; // ~500m fallback geofence outline
+                  geojsonPayload = {
+                    type: "Polygon",
+                    coordinates: [[
+                      [lng - radiusDegrees, lat - radiusDegrees],
+                      [lng + radiusDegrees, lat - radiusDegrees],
+                      [lng + radiusDegrees, lat + radiusDegrees],
+                      [lng - radiusDegrees, lat + radiusDegrees],
+                      [lng - radiusDegrees, lat - radiusDegrees],
+                    ]],
+                  };
+                } else {
+                  return;
+                }
 
                 createSessionPlanMutation.mutate({
                   facilityId: selectedParentFacilityId,
@@ -11707,7 +11724,7 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
                   transportMode: newSessionTransport,
                   estimatedDuration: 180,
                   targetPopulation: newSessionTargetPop,
-                  geojson: { type: "Polygon", coordinates },
+                  geojson: geojsonPayload,
                   isAchieved: false,
                   status: "planned",
                   quarter: newSessionQuarter,

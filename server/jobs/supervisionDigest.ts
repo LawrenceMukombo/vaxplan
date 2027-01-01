@@ -121,10 +121,11 @@ export async function computeOverdueFacilities(
   const provinceIdSet = scope.provinceIds?.length ? new Set(scope.provinceIds) : null;
 
   const inScope = (f: FacilityRow): boolean => {
-    if (facilityIdSet && !facilityIdSet.has(f.id)) return false;
-    if (districtIdSet && !districtIdSet.has(f.districtId)) return false;
-    if (provinceIdSet && (f.provinceId == null || !provinceIdSet.has(f.provinceId))) return false;
-    return true;
+    if (!facilityIdSet && !districtIdSet && !provinceIdSet) return false;
+    if (facilityIdSet && facilityIdSet.has(f.id)) return true;
+    if (districtIdSet && districtIdSet.has(f.districtId)) return true;
+    if (provinceIdSet && f.provinceId != null && provinceIdSet.has(f.provinceId)) return true;
+    return false;
   };
 
   const scoped = enriched.filter(inScope);

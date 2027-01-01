@@ -193,7 +193,7 @@ export default function BoundaryManager() {
     queryKey: ["/api/boundaries/countries"],
     queryFn: async () => {
       if (!navigator.onLine) return [];
-      const res = await fetch("/api/boundaries/countries");
+      const res = await fetch("/api/boundaries/countries", { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch supported countries");
       return res.json();
     }
@@ -203,7 +203,7 @@ export default function BoundaryManager() {
     queryKey: ["/api/boundaries"],
     queryFn: async () => {
       if (!navigator.onLine) return [];
-      const res = await fetch("/api/boundaries");
+      const res = await fetch("/api/boundaries", { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch boundaries");
       return res.json();
     }

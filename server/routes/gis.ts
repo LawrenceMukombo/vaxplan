@@ -36,7 +36,8 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
 
     const tenantId = req.tenantId;
     const radiusMeters = radiusKm * 1000;
-    const degDelta = (radiusKm / 111.0) + 0.02;
+    const latDelta = (radiusKm / 111.0) + 0.02;
+    const lngDelta = (radiusKm / (111.0 * Math.max(0.1, Math.cos((lat * Math.PI) / 180)))) + 0.02;
 
     // 1. Nearby Facilities (fast bbox pre-filter avoids full-table geography scans)
     const facQuery = `
@@ -50,7 +51,7 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
       WHERE tenant_id = $3
         AND latitude IS NOT NULL AND longitude IS NOT NULL
         AND latitude::float BETWEEN ($2 - $5) AND ($2 + $5)
-        AND longitude::float BETWEEN ($1 - $5) AND ($1 + $5)
+        AND longitude::float BETWEEN ($1 - $6) AND ($1 + $6)
         AND ST_DWithin(
           ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
           ST_SetSRID(ST_MakePoint(longitude::float, latitude::float), 4326)::geography,
@@ -72,7 +73,7 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
       WHERE tenant_id = $3
         AND latitude IS NOT NULL AND longitude IS NOT NULL
         AND latitude::float BETWEEN ($2 - $5) AND ($2 + $5)
-        AND longitude::float BETWEEN ($1 - $5) AND ($1 + $5)
+        AND longitude::float BETWEEN ($1 - $6) AND ($1 + $6)
         AND ST_DWithin(
           ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
           ST_SetSRID(ST_MakePoint(longitude::float, latitude::float), 4326)::geography,
@@ -92,18 +93,21 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
           feat->'properties'->>'NAME'
         ) AS name
       FROM admin_boundaries b,
-           LATERAL jsonb_array_elements(b.geojson->'features') AS feat
+           LATERAL jsonb_array_elements(
+             CASE WHEN jsonb_typeof(b.geojson->'features') = 'array' THEN b.geojson->'features' ELSE '[]'::jsonb END
+           ) AS feat
       WHERE b.tenant_id = $1
         AND b.is_active = true
+        AND feat->>'geometry' IS NOT NULL
         AND ST_Contains(
-          ST_SetSRID(ST_GeomFromGeoJSON(feat->>'geometry'), 4326),
+          ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(feat->>'geometry'), 4326)),
           ST_SetSRID(ST_MakePoint($2, $3), 4326)
         )
     `;
 
     const [facilitiesRes, communitiesRes, adminRes] = await Promise.all([
-      pool.query(facQuery, [lng, lat, tenantId, radiusMeters, degDelta]),
-      pool.query(commQuery, [lng, lat, tenantId, radiusMeters, degDelta]),
+      pool.query(facQuery, [lng, lat, tenantId, radiusMeters, latDelta, lngDelta]),
+      pool.query(commQuery, [lng, lat, tenantId, radiusMeters, latDelta, lngDelta]),
       pool.query(adminQuery, [tenantId, lng, lat]),
     ]);
 
@@ -215,7 +219,8 @@ gisRouter.get("/tiles/:layer/:z/:x/:y.mvt", isAuthenticated, requireTenant, asyn
     const z = parseInt(req.params.z, 10);
     const x = parseInt(req.params.x, 10);
     const y = parseInt(req.params.y, 10);
-    if (isNaN(z) || isNaN(x) || isNaN(y) || z < 0 || z > 20 || x < 0 || y < 0) {
+    const maxTile = 1 << z;
+    if (isNaN(z) || isNaN(x) || isNaN(y) || z < 0 || z > 20 || x < 0 || y < 0 || x >= maxTile || y >= maxTile) {
       return res.status(400).json({ message: "Invalid tile coordinates" });
     }
     const mvt = await generateMvtTile(req.tenantId, layer, z, x, y);
@@ -236,6 +241,13 @@ gisRouter.post("/polygons/auto-resolve-collisions", isAuthenticated, requireTena
       ownerType: z.string().max(60).optional(),
     });
     const { dryRun, ownerType } = schema.parse(req.body || {});
+    if (!dryRun) {
+      const role = String(req.dbUser?.role || req.user?.dbRole || "").toLowerCase();
+      const allowed = Boolean(req.dbUser?.isPlatformAdmin) || ["national_admin", "provincial_coordinator", "district_manager", "gis_specialist", "super_admin", "superadmin"].includes(role);
+      if (!allowed) {
+        return res.status(403).json({ message: "Forbidden: insufficient role to auto-repair tenant polygons" });
+      }
+    }
     const result = await detectAndResolvePolygonCollisions(req.tenantId, { dryRun, ownerType });
     res.json({ success: true, data: result });
   } catch (err: any) {

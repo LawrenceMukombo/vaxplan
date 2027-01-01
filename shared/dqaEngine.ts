@@ -219,6 +219,7 @@ export function computeMultiSiteVfSummary(
   const absScores: number[] = [];
   let totalRecounted = 0;
   let totalReported = 0;
+  let totalReportedWithDhis2 = 0;
   let totalDhis2 = 0;
   let hasDhis2 = false;
   const compRates: number[] = [];
@@ -242,6 +243,7 @@ export function computeMultiSiteVfSummary(
     totalRecounted += Number(s.recounted) || 0;
     totalReported += Number(s.reported) || 0;
     if (s.dhis2Reported != null && !Number.isNaN(s.dhis2Reported)) {
+      totalReportedWithDhis2 += Number(s.reported) || 0;
       totalDhis2 += Number(s.dhis2Reported);
       hasDhis2 = true;
     }
@@ -255,7 +257,7 @@ export function computeMultiSiteVfSummary(
   const avg = (arr: number[]) => (arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0);
   const volumeWeightedVf = totalReported > 0 ? totalRecounted / totalReported : 0;
   const dhis2DiscrepancyPct =
-    hasDhis2 && totalDhis2 > 0 ? Number((((totalReported - totalDhis2) / totalDhis2) * 100).toFixed(1)) : null;
+    hasDhis2 && totalDhis2 > 0 ? Number((((totalReportedWithDhis2 - totalDhis2) / totalDhis2) * 100).toFixed(1)) : null;
 
   return {
     totalSites,
@@ -547,7 +549,7 @@ export function computePpsClusterSample(
   const cumulative: Array<PpsSiteCandidate & { start: number; end: number }> = [];
   let running = 0;
   for (const c of valid) {
-    cumulative.push({ ...c, start: running + 1, end: running + c.population });
+    cumulative.push({ ...c, start: running, end: running + c.population });
     running += c.population;
   }
 
@@ -556,14 +558,14 @@ export function computePpsClusterSample(
 
   for (let i = 0; i < effectiveSample; i++) {
     const point = randomStart + i * samplingInterval;
-    const match = cumulative.find((c) => point >= c.start && point <= c.end) || cumulative[cumulative.length - 1];
+    const match = cumulative.find((c) => point > c.start && point <= c.end) || cumulative[0];
     if (match && !seenIds.has(match.id)) {
       seenIds.add(match.id);
       selected.push({
         id: match.id,
         name: match.name,
         population: match.population,
-        cumulativeStart: match.start,
+        cumulativeStart: match.start + 1,
         cumulativeEnd: match.end,
         selectionPoint: Number(point.toFixed(1)),
         selectionProbabilityPct: Number(((match.population / totalPopulation) * 100).toFixed(1)),
