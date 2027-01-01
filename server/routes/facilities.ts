@@ -2042,6 +2042,15 @@ export function registerFacilityRoutes(app: Express) {
   // POST /api/cold-chain/import (Tenant-wide bulk import matching by Facility ID, Facility Name, or HMIS Code)
   app.post("/api/cold-chain/import", ...auth, async (req: any, res) => {
     try {
+      const caller = req.dbUser;
+      const canImport =
+        caller?.isPlatformAdmin ||
+        hasPermission(caller?.role, "manage_stock") ||
+        hasPermission(caller?.role, "manage_facilities");
+      if (!canImport) {
+        return res.status(403).json({ message: "Forbidden: missing manage_stock or manage_facilities permission" });
+      }
+      const scope = await getGeoScope(caller, req.tenantId);
       const { coldChainEquipment, facilities } = await import("@shared/schema");
       const items: any[] = Array.isArray(req.body) ? req.body : (req.body?.items ?? []);
       if (!items.length) return res.status(400).json({ message: "No equipment items provided" });
@@ -2085,6 +2094,10 @@ export function registerFacilityRoutes(app: Express) {
 
         if (!matchedFacility) {
           errors.push({ row: rowNum, error: `Facility could not be resolved (${rawFacName || rawFacId || "missing facility"})` });
+          continue;
+        }
+        if (scope && !recordInGeoScope(scope, { facilityId: matchedFacility.id, districtId: matchedFacility.districtId })) {
+          errors.push({ row: rowNum, error: `Forbidden: facility ${matchedFacility.name} is outside your geographic scope` });
           continue;
         }
 

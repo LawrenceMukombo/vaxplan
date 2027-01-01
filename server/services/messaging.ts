@@ -231,10 +231,9 @@ export async function sendEmail(options: SendEmailOptions): Promise<{ success: b
     // Google App Passwords often contain spaces (e.g. "xxxx xxxx xxxx xxxx"); strip all whitespace and zero-width chars
     const pass = rawPass.replace(/[\s\u00A0\u200B-\u200D\uFEFF]/g, '');
 
-    // Check if SMTP configs exist to avoid breaking if they are missing
     if (!user || !pass) {
-      console.log(`[Mock Email] SMTP config missing (user or pass empty). Mocking email to: ${to} | Subject: ${subject}`);
-      return { success: true, messageId: `mock-email-${Date.now()}` };
+      console.warn(`[Messaging Service] SMTP config missing (SMTP_USER or SMTP_PASS empty). Cannot send email to: ${to}`);
+      return { success: false, error: "SMTP credentials not configured (SMTP_USER / SMTP_PASS missing)" };
     }
 
     // Ensure 'from' header adheres to RFC 5322 format.
@@ -438,7 +437,7 @@ export async function broadcastSessionAlerts(
   // 1. Fetch Session Plan
   const { sql: dsql } = await import("drizzle-orm");
   const sessionRows = await db.execute(dsql`
-    SELECT sp.id, sp.name, sp.scheduled_date, sp.session_type, sp.target_population, f.name AS facility_name
+    SELECT sp.id, sp.facility_id, sp.name, sp.scheduled_date, sp.session_type, sp.target_population, f.name AS facility_name
     FROM session_plans sp
     LEFT JOIN facilities f ON f.id = sp.facility_id
     WHERE sp.id = ${sessionId} AND sp.tenant_id = ${tenantId}
@@ -467,11 +466,25 @@ export async function broadcastSessionAlerts(
   const tenantSettings = (tenantRows as any).rows?.[0]?.settings || {};
   const commConfig = tenantSettings?.communication || {};
 
-  const clientRows = await db.execute(dsql`
-    SELECT id, name, parent_name AS caregiver_name, contact_phone
-    FROM clients
-    WHERE tenant_id = ${tenantId}
-  `);
+  const sessionFacilityId = session.facility_id ? Number(session.facility_id) : null;
+  const clientRows = sessionFacilityId
+    ? await db.execute(dsql`
+        SELECT id, name, parent_name AS caregiver_name, contact_phone
+        FROM clients
+        WHERE tenant_id = ${tenantId}
+          AND facility_id = ${sessionFacilityId}
+          AND contact_phone IS NOT NULL
+          AND TRIM(contact_phone) <> ''
+        LIMIT 500
+      `)
+    : await db.execute(dsql`
+        SELECT id, name, parent_name AS caregiver_name, contact_phone
+        FROM clients
+        WHERE tenant_id = ${tenantId}
+          AND contact_phone IS NOT NULL
+          AND TRIM(contact_phone) <> ''
+        LIMIT 500
+      `);
 
   const caregivers = (clientRows as any).rows ?? [];
 
@@ -487,12 +500,10 @@ export async function broadcastSessionAlerts(
   let sentCount = 0;
   let failedCount = 0;
 
-  // Fallback demo caregivers if none with numbers in database yet
-  const targetCaregivers = caregivers.length > 0 ? caregivers : [
-    { name: "Faith Banda", contact_phone: "+260971000001" },
-    { name: "Mary Phiri", contact_phone: "+260971000002" },
-    { name: "Grace Lungu", contact_phone: "+260971000003" },
-  ];
+  const targetCaregivers = caregivers;
+  if (targetCaregivers.length === 0) {
+    warnings.push("No caregivers with phone numbers found in this session's facility catchment.");
+  }
 
   for (const c of targetCaregivers) {
     const destination = c.contact_phone;
@@ -599,18 +610,36 @@ export async function scheduleDefaulterRecall(
   const tenantSettings = (tenantRows as any).rows?.[0]?.settings || {};
   const commConfig = tenantSettings?.communication || {};
 
-  const clientsQuery = await db.execute(dsql`
-    SELECT id, name, parent_name AS caregiver_name, contact_phone
-    FROM clients
-    WHERE tenant_id = ${tenantId}
-      AND contact_phone IS NOT NULL
-  `);
+  const clientsQuery = options.villageId
+    ? await db.execute(dsql`
+        SELECT id, name, parent_name AS caregiver_name, contact_phone
+        FROM clients
+        WHERE tenant_id = ${tenantId}
+          AND village_id = ${options.villageId}
+          AND contact_phone IS NOT NULL
+          AND TRIM(contact_phone) <> ''
+        LIMIT 500
+      `)
+    : options.facilityId
+      ? await db.execute(dsql`
+          SELECT id, name, parent_name AS caregiver_name, contact_phone
+          FROM clients
+          WHERE tenant_id = ${tenantId}
+            AND facility_id = ${options.facilityId}
+            AND contact_phone IS NOT NULL
+            AND TRIM(contact_phone) <> ''
+          LIMIT 500
+        `)
+      : await db.execute(dsql`
+          SELECT id, name, parent_name AS caregiver_name, contact_phone
+          FROM clients
+          WHERE tenant_id = ${tenantId}
+            AND contact_phone IS NOT NULL
+            AND TRIM(contact_phone) <> ''
+          LIMIT 500
+        `);
 
-  const clientList = (clientsQuery as any).rows ?? [];
-  const targetClients = clientList.length > 0 ? clientList : [
-    { name: "Baby Joshua", contact_phone: "+260971000004" },
-    { name: "Baby Esther", contact_phone: "+260971000005" },
-  ];
+  const targetClients = (clientsQuery as any).rows ?? [];
 
   let dispatched = 0;
   const sampleMessage = `VaxPlan recall: Your child is due for their ${antigen} vaccination dose. Please visit the health facility this week to keep your child protected.`;

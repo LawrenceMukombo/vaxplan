@@ -46,6 +46,7 @@ import {
 } from "@/components/PopulationOverlay";
 import { FacilityCascadePicker } from "@/components/FacilityCascadePicker";
 import { FacilityDetailDrawer } from "./FacilityDetailDrawer";
+import { escapeHtml } from "@shared/html";
 import { useAuth } from "@/hooks/useAuth";
 import { usePersistedBasemap, type Basemap, BasemapTileLayer, BasemapSwitcher, BASEMAP_ITEMS } from "@/components/map/BasemapToggle";
 import { CARTO_POSITRON_ATTRIBUTION, CARTO_VOYAGER_ATTRIBUTION } from "@/data/dataSources";
@@ -7367,7 +7368,7 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
                   <div class="border-t pt-1 flex flex-col gap-0.5 mt-1 text-foreground">
                     <div><strong>Type:</strong> ${props.type || 'N/A'}</div>
                     <div><strong>Buildings:</strong> ${count} units</div>
-                    <div><strong>Built Area:</strong> ${area} mÂ²</div>
+                    <div><strong>Built Area:</strong> ${area} m²</div>
                     <div><strong>Source:</strong> ${props.source || 'CIESIN'}</div>
                   </div>
                 </div>
@@ -7988,9 +7989,10 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
                 fillOpacity: isFacilityPolygon ? 0.08 : 0.2,
               }}
               onEachFeature={(_feature, layer) => {
+                const safePolyName = escapeHtml(polygon.name || (isFacilityPolygon ? "HF Catchment" : "Community Boundary"));
                 layer.bindPopup(`
                   <div class="p-2 min-w-[180px] text-xs">
-                    <strong>${polygon.name || (isFacilityPolygon ? "HF Catchment" : "Community Boundary")}</strong>
+                    <strong>${safePolyName}</strong>
                     <p>${isFacilityPolygon ? "Health facility catchment" : "Community sub-polygon"}</p>
                     <p>Area: ${polygon.areaSqKm ? Number(polygon.areaSqKm).toFixed(2) + " km²" : "N/A"}</p>
                     <p>Population: ${polygon.populationEstimate ? Number(polygon.populationEstimate).toLocaleString() : "N/A"}</p>
@@ -8039,15 +8041,15 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
 
                   const tooltipContent = `
                     <div class="p-2 space-y-1.5 min-w-[210px] max-w-[290px] select-text font-sans">
-                      <p class="font-bold text-sm text-sky-900 leading-snug">${displayName}</p>
+                      <p class="font-bold text-sm text-sky-900 leading-snug">${escapeHtml(displayName)}</p>
                       <div class="inline-flex items-center px-1.5 py-0.5 rounded bg-sky-500/10 border border-sky-500/20 text-sky-700 text-[11px] font-semibold">
-                        ${facilityName}
+                        ${escapeHtml(facilityName)}
                       </div>
                       <div class="pt-1 space-y-0.5 text-[11px] text-foreground">
-                        <p><b>Area:</b> ${areaStr}</p>
-                        <p><b>Est. Population:</b> ${popStr}</p>
-                        <p class="break-words"><b>Drawn by:</b> <span class="font-semibold capitalize text-foreground">${drawnBy}</span></p>
-                        <p><b>Saved:</b> ${savedAt}</p>
+                        <p><b>Area:</b> ${escapeHtml(areaStr)}</p>
+                        <p><b>Est. Population:</b> ${escapeHtml(popStr)}</p>
+                        <p class="break-words"><b>Drawn by:</b> <span class="font-semibold capitalize text-foreground">${escapeHtml(drawnBy)}</span></p>
+                        <p><b>Saved:</b> ${escapeHtml(savedAt)}</p>
                         <p><b>Status:</b> <span class="font-semibold text-emerald-600">${catchment.isOfficial ? "Official Catchment" : "Drawn Catchment"}</span></p>
                       </div>
                     </div>
@@ -8881,7 +8883,7 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
                 <Popup>
                   <div className="text-xs space-y-1">
                     <div className="font-semibold">{v.villageName}</div>
-                    <div>{v.facilityName} Â· {v.districtName}</div>
+                    <div>{v.facilityName} · {v.districtName}</div>
                     <div>
                       Zero-dose: <strong>{v.zeroDose}</strong> ({v.pct}%)
                     </div>
@@ -8981,7 +8983,7 @@ const { data: hcwCatchments } = useQuery<FacilityCatchment[]>({
                 <Popup>
                   <div className="text-xs space-y-1">
                     <div className="font-semibold">{v.villageName}</div>
-                    <div>{v.facilityName} Â· {v.districtName}</div>
+                    <div>{v.facilityName} · {v.districtName}</div>
                     <div>
                       Under-imm: <strong>{v.underImmunized}</strong> ({v.underImmunizedPct}%)
                     </div>

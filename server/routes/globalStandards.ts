@@ -71,7 +71,7 @@ globalStandardsRouter.get("/aefi", ...auth, async (req: any, res) => {
 globalStandardsRouter.post(
   "/aefi",
   ...auth,
-  requireAnyPermission(["surveillance:manage", "surveillance:create", "clients:edit", "admin:all"]),
+  requireAnyPermission(["create_client", "edit_client", "manage_session_plans", "conduct_supervision", "manage_reports"]),
   async (req: any, res) => {
     try {
       const parsed = createAefiSchema.parse(req.body);
@@ -118,7 +118,7 @@ globalStandardsRouter.post(
 globalStandardsRouter.patch(
   "/aefi/:id/causality",
   ...auth,
-  requireAnyPermission(["surveillance:manage", "approvals:manage", "admin:all"]),
+  requireAnyPermission(["approve_plans", "microplans.approve", "conduct_supervision", "manage_reports"]),
   async (req: any, res) => {
     try {
       const parsed = causalitySchema.parse(req.body);
@@ -233,7 +233,7 @@ globalStandardsRouter.get("/cold-chain/temperature-logs", ...auth, async (req: a
 globalStandardsRouter.post(
   "/cold-chain/temperature-logs",
   ...auth,
-  requireAnyPermission(["stock:manage", "stock:edit", "facilities:edit", "admin:all"]),
+  requireAnyPermission(["manage_stock", "manage_facilities", "manage_session_plans"]),
   async (req: any, res) => {
     try {
       const parsed = createTempLogSchema.parse(req.body);
@@ -329,7 +329,7 @@ globalStandardsRouter.get("/dqa", ...auth, async (req: any, res) => {
 globalStandardsRouter.post(
   "/dqa",
   ...auth,
-  requireAnyPermission(["supervision:manage", "supervision:create", "reports:edit", "admin:all"]),
+  requireAnyPermission(["conduct_supervision", "manage_reports", "manage_session_plans", "approve_plans"]),
   async (req: any, res) => {
     try {
       const parsed = createDqaSchema.parse(req.body);
@@ -408,7 +408,7 @@ globalStandardsRouter.get("/sia/readiness", ...auth, async (req: any, res) => {
 globalStandardsRouter.post(
   "/sia/readiness",
   ...auth,
-  requireAnyPermission(["microplans:edit", "microplans:create", "supervision:manage", "admin:all"]),
+  requireAnyPermission(["manage_session_plans", "create_microplan", "edit_microplan", "conduct_supervision"]),
   async (req: any, res) => {
     try {
       const parsed = createSiaReadinessSchema.parse(req.body);
@@ -477,7 +477,7 @@ globalStandardsRouter.get("/sia/lqas", ...auth, async (req: any, res) => {
 globalStandardsRouter.post(
   "/sia/lqas",
   ...auth,
-  requireAnyPermission(["supervision:manage", "supervision:create", "microplans:edit", "admin:all"]),
+  requireAnyPermission(["conduct_supervision", "manage_session_plans", "create_microplan", "edit_microplan"]),
   async (req: any, res) => {
     try {
       const parsed = createLqasSchema.parse(req.body);

@@ -790,7 +790,7 @@ export default function CampaignRealTimeDashboard() {
     setSelectedCascadeDistrictId(null);
     setSelectedCascadeProvinceId(null);
     setSelectedCascadeFacilityName("");
-    setMapCenter([-33.50, 26.00]);
+    setMapCenter(tenantMapDefaults.center);
     setMapZoom(9);
     toast({ title: "Scope Reset", description: "Showing national rollup view across all jurisdictions." });
   };

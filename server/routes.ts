@@ -3027,7 +3027,7 @@ export async function registerRoutes(
           const nameParts = (updated.fullName || "").trim().split(/\s+/);
           const firstName = nameParts[0] || "User";
           const lastName = nameParts.slice(1).join(" ") || "";
-          const defaultPassword = "VaxPlan2026!";
+          const defaultPassword = (await import("crypto")).randomBytes(12).toString("base64url");
           const passwordHash = await hashPassword(defaultPassword);
           const dataAccessScope = {
             provinces: updated.provinceId ? [updated.provinceId] : [],
@@ -11935,7 +11935,7 @@ export async function registerRoutes(
   });
 
   // POST /api/messaging/broadcast-session-alerts (Automated Caregiver SMS Alerts for outreach sessions)
-  app.post("/api/messaging/broadcast-session-alerts", isAuthenticated, requireTenant, async (req: any, res) => {
+  app.post("/api/messaging/broadcast-session-alerts", isAuthenticated, requireTenant, loadRole, requireAnyPermission(["manage_session_plans", "manage_users", "create_client"]), async (req: any, res) => {
     try {
       const { broadcastSessionAlerts } = await import("./services/messaging");
       const schema = z.object({
@@ -11958,7 +11958,7 @@ export async function registerRoutes(
   });
 
   // POST /api/messaging/schedule-defaulter-recall (Automated Caregiver SMS Alerts for defaulter recall)
-  app.post("/api/messaging/schedule-defaulter-recall", isAuthenticated, requireTenant, async (req: any, res) => {
+  app.post("/api/messaging/schedule-defaulter-recall", isAuthenticated, requireTenant, loadRole, requireAnyPermission(["manage_session_plans", "manage_users", "create_client"]), async (req: any, res) => {
     try {
       const { scheduleDefaulterRecall } = await import("./services/messaging");
       const schema = z.object({
@@ -12020,7 +12020,7 @@ export async function registerRoutes(
 
       const payload: any = await pullChanges(req.tenantId, since);
 
-      // Enforce geographic scope and data minimization on offline pull payloads
+      // Enforce geographic scope and data minimization on flat PullPayload
       const scope = await getGeoScope(req.dbUser, req.tenantId);
       const userRole = String(req.dbUser?.role || "").toLowerCase();
       const userRoles: string[] = Array.isArray(req.dbUser?.roles)
@@ -12031,47 +12031,57 @@ export async function registerRoutes(
         userRole === "national_admin" ||
         userRoles.includes("national_admin");
 
-      if (scope && payload?.data) {
-        if (Array.isArray(payload.data.facilities)) {
-          payload.data.facilities = payload.data.facilities.filter((f: any) =>
+      if (scope && !scope.all && payload) {
+        if (Array.isArray(payload.facilities)) {
+          payload.facilities = payload.facilities.filter((f: any) =>
             recordInGeoScope(scope, { facilityId: f.id, districtId: f.districtId }),
           );
         }
         const allowedFacilityIds = new Set(
-          (payload.data.facilities || []).map((f: any) => f.id),
+          (payload.facilities || []).map((f: any) => Number(f.id)),
         );
-        if (Array.isArray(payload.data.clients)) {
-          payload.data.clients = payload.data.clients.filter((c: any) =>
-            !c.facilityId || allowedFacilityIds.has(c.facilityId),
+        if (Array.isArray(payload.villages)) {
+          payload.villages = payload.villages.filter((v: any) =>
+            (v.assignedFacilityId && allowedFacilityIds.has(Number(v.assignedFacilityId))) ||
+            recordInGeoScope(scope, { districtId: v.districtId }),
+          );
+        }
+        if (Array.isArray(payload.clients)) {
+          payload.clients = payload.clients.filter((c: any) =>
+            !c.facilityId || allowedFacilityIds.has(Number(c.facilityId)),
           );
         }
         const allowedClientIds = new Set(
-          (payload.data.clients || []).map((c: any) => c.id),
+          (payload.clients || []).map((c: any) => c.id),
         );
-        if (Array.isArray(payload.data.clientVaccinations)) {
-          payload.data.clientVaccinations = payload.data.clientVaccinations.filter((v: any) =>
+        if (Array.isArray(payload.clientVaccinations)) {
+          payload.clientVaccinations = payload.clientVaccinations.filter((v: any) =>
             allowedClientIds.has(v.clientId),
           );
         }
-        if (Array.isArray(payload.data.chvProfiles)) {
-          payload.data.chvProfiles = payload.data.chvProfiles.filter((c: any) =>
-            !c.facilityId || allowedFacilityIds.has(c.facilityId),
-          );
-        }
-        if (Array.isArray(payload.data.facilityStaff)) {
-          payload.data.facilityStaff = payload.data.facilityStaff.filter((s: any) =>
-            !s.facilityId || allowedFacilityIds.has(s.facilityId),
-          );
-        }
+        const filterByFacility = (arr: any) =>
+          Array.isArray(arr)
+            ? arr.filter((item: any) => !item.facilityId || allowedFacilityIds.has(Number(item.facilityId)))
+            : arr;
+        payload.chvProfiles = filterByFacility(payload.chvProfiles);
+        payload.facilityStaff = filterByFacility(payload.facilityStaff);
+        payload.sessionPlans = filterByFacility(payload.sessionPlans);
+        payload.stockTransactions = filterByFacility(payload.stockTransactions);
+        payload.microplans = filterByFacility(payload.microplans);
+        payload.supervisionVisits = filterByFacility(payload.supervisionVisits);
+        payload.budgetItems = filterByFacility(payload.budgetItems);
+        payload.mobilizationActivities = filterByFacility(payload.mobilizationActivities);
+        payload.catchments = filterByFacility(payload.catchments);
+        payload.coldChainEquipment = filterByFacility(payload.coldChainEquipment);
       }
 
       // Redact sensitive national ID numbers (NRC) for non-admin sync replicas
-      if (!isAdmin && payload?.data) {
-        if (Array.isArray(payload.data.chvProfiles)) {
-          payload.data.chvProfiles = payload.data.chvProfiles.map((c: any) => ({ ...c, nrc: null }));
+      if (!isAdmin && payload) {
+        if (Array.isArray(payload.chvProfiles)) {
+          payload.chvProfiles = payload.chvProfiles.map((c: any) => ({ ...c, nrc: null }));
         }
-        if (Array.isArray(payload.data.facilityStaff)) {
-          payload.data.facilityStaff = payload.data.facilityStaff.map((s: any) => ({ ...s, nrc: null }));
+        if (Array.isArray(payload.facilityStaff)) {
+          payload.facilityStaff = payload.facilityStaff.map((s: any) => ({ ...s, nrc: null }));
         }
       }
 
@@ -12106,17 +12116,47 @@ export async function registerRoutes(
       const { mutations } = schema.parse(req.body);
       const userId = req.user?.id ?? req.user?.claims?.sub ?? null;
 
-      // Block read-only roles from replaying write mutations via offline batch sync
+      // Block read-only and partner roles from replaying write mutations via offline batch sync
       const role = String(req.dbUser?.role || "").toLowerCase();
-      const readOnlyRoles = new Set(["viewer", "auditor", "partner_viewer", "readonly"]);
-      if (readOnlyRoles.has(role) && !req.dbUser?.isPlatformAdmin) {
-        return res.status(403).json({ message: "Forbidden: read-only accounts cannot push offline mutations." });
+      const readOnlyRoles = new Set([
+        "viewer",
+        "auditor",
+        "partner_viewer",
+        "readonly",
+        "facility_partner",
+        "district_partner",
+        "provincial_partner",
+        "national_partner",
+      ]);
+      if ((readOnlyRoles.has(role) || role.endsWith("_partner")) && !req.dbUser?.isPlatformAdmin) {
+        return res.status(403).json({ message: "Forbidden: read-only/partner accounts cannot push offline mutations." });
       }
 
       // Block governance/approval bypasses via offline sync batch
       const blockedMutation = mutations.find((m) => /^\/api\/(approvals|admin\/|users|roles|tenants)/i.test(m.url));
       if (blockedMutation) {
         return res.status(403).json({ message: `Forbidden: ${blockedMutation.url} cannot be replayed via offline sync.` });
+      }
+
+      // Enforce geographic scope on every offline mutation targeting a facility or district
+      const batchScope = await getGeoScope(req.dbUser, req.tenantId);
+      if (batchScope && !batchScope.all) {
+        for (const m of mutations) {
+          let parsedBody: any = null;
+          if (m.body) {
+            try { parsedBody = JSON.parse(m.body); } catch { /* ignore non-JSON */ }
+          }
+          const targetFacilityId = parsedBody?.facilityId != null ? Number(parsedBody.facilityId) : undefined;
+          const targetDistrictId = parsedBody?.districtId != null ? Number(parsedBody.districtId) : undefined;
+          if (
+            (targetFacilityId && !recordInGeoScope(batchScope, { facilityId: targetFacilityId })) ||
+            (targetDistrictId && !recordInGeoScope(batchScope, { districtId: targetDistrictId }))
+          ) {
+            return res.status(403).json({
+              message: "Forbidden: offline mutation targets a facility or district outside your geographic scope.",
+            });
+          }
+        }
       }
 
       const results = await batchMutate(
@@ -13566,26 +13606,34 @@ export async function registerRoutes(
         const audience = String(req.body?.audience || "custom");
         let recipientPhones: string[] = [];
 
+        const defaultDialCode = getCountryFormat(tenant?.countryCode || "ZMB").phonePrefix || "+260";
+
         if (audience === "test_self") {
-          recipientPhones = [sanitizeAndroidSmsPhone(senderNumber, "+260")];
+          recipientPhones = [sanitizeAndroidSmsPhone(senderNumber, defaultDialCode)];
         } else if (audience === "staff") {
-          const allStaff = await storage.getAllFacilityStaff(req.tenantId!);
-          const allFacilities = await storage.getFacilities(req.tenantId!);
-          const facMap = new Map(allFacilities.map((f: any) => [Number(f.id), f]));
+          const [allStaff, allFacilities, allDistricts] = await Promise.all([
+            db.select().from(facilityStaff).where(eq(facilityStaff.tenantId, req.tenantId!)),
+            storage.getFacilities(req.tenantId!),
+            storage.getDistricts(req.tenantId!),
+          ]);
+          const facMap = new Map<number, any>(allFacilities.map((f: any) => [Number(f.id), f]));
+          const distMap = new Map<number, any>(allDistricts.map((d: any) => [Number(d.id), d]));
           const filterProvId = req.body?.provinceId ? Number(req.body.provinceId) : null;
           const filterDistId = req.body?.districtId ? Number(req.body.districtId) : null;
           const filterFacId = req.body?.facilityId ? Number(req.body.facilityId) : null;
 
           recipientPhones = allStaff
-            .filter((s: any) => s.isActive !== false && s.contactPhone)
+            .filter((s: any) => s.isActive !== false && (s.contactPhone || s.phone))
             .filter((s: any) => {
               const fac = facMap.get(Number(s.facilityId));
+              const dist = fac?.districtId ? distMap.get(Number(fac.districtId)) : null;
+              const resolvedProvId = fac?.provinceId ?? dist?.provinceId ?? null;
               if (filterFacId && Number(s.facilityId) !== filterFacId) return false;
               if (filterDistId && Number(fac?.districtId) !== filterDistId) return false;
-              if (filterProvId && fac?.provinceId != null && Number(fac.provinceId) !== filterProvId) return false;
+              if (filterProvId && Number(resolvedProvId) !== filterProvId) return false;
               return true;
             })
-            .map((s: any) => String(s.contactPhone));
+            .map((s: any) => String(s.contactPhone || s.phone));
         } else {
           const rawList: string[] = Array.isArray(req.body?.recipients)
             ? req.body.recipients
@@ -13599,7 +13647,7 @@ export async function registerRoutes(
         const normalizedRecipients = Array.from(
           new Set(
             recipientPhones
-              .map((p) => sanitizeAndroidSmsPhone(p, "+260"))
+              .map((p) => sanitizeAndroidSmsPhone(p, defaultDialCode))
               .filter((p) => p.length >= 8),
           ),
         ).slice(0, 500);
@@ -13640,12 +13688,13 @@ export async function registerRoutes(
           await db.insert(communicationLogs).values({
             tenantId: req.tenantId!,
             channel: "sms",
-            recipient: `${normalizedRecipients.length} recipient(s) [${audience}]`,
-            subject: "SMS Broadcast",
-            content: rawMessage.slice(0, 500),
-            status: failed === 0 ? "sent" : sent > 0 ? "partial" : "failed",
-            errorMessage: errors.length > 0 ? errors.slice(0, 3).join(" | ").slice(0, 400) : null,
-          } as any);
+            destination: `${normalizedRecipients.length} recipient(s) [${audience}]`,
+            status: failed === 0 ? "delivered" : sent > 0 ? "partial" : "failed",
+            providerResponse: errors.length > 0
+              ? errors.slice(0, 3).join(" | ").slice(0, 400)
+              : `SMS Broadcast (${provider}): ${sent}/${normalizedRecipients.length} sent`,
+            fallbackTriggered: false,
+          });
         } catch (logErr) {
           console.warn("[SMS Broadcast] Failed to write communication log:", logErr);
         }
@@ -17173,7 +17222,7 @@ Instructions:
   });
 
   // POST /api/entity-history/changes/:changeId/approve
-  app.post("/api/entity-history/changes/:changeId/approve", ...auth, requireTenant, requireAnyPermission(["approvals:manage", "microplans:approve", "admin:all"]), async (req: any, res) => {
+  app.post("/api/entity-history/changes/:changeId/approve", ...auth, requireTenant, requireAnyPermission(["approve_plans", "microplans.approve", "manage_users"]), async (req: any, res) => {
     try {
       const changeId = parseInt(req.params.changeId);
       const userId = req.user?.claims?.sub || req.dbUser?.id;
@@ -17186,7 +17235,7 @@ Instructions:
   });
 
   // POST /api/entity-history/changes/:changeId/reject
-  app.post("/api/entity-history/changes/:changeId/reject", ...auth, requireTenant, requireAnyPermission(["approvals:manage", "microplans:approve", "admin:all"]), async (req: any, res) => {
+  app.post("/api/entity-history/changes/:changeId/reject", ...auth, requireTenant, requireAnyPermission(["approve_plans", "microplans.approve", "manage_users"]), async (req: any, res) => {
     try {
       const changeId = parseInt(req.params.changeId);
       const userId = req.user?.claims?.sub || req.dbUser?.id;
@@ -17200,7 +17249,7 @@ Instructions:
   });
 
   // POST /api/entity-history/changes/:changeId/correct
-  app.post("/api/entity-history/changes/:changeId/correct", ...auth, requireTenant, requireAnyPermission(["approvals:manage", "microplans:approve", "admin:all"]), async (req: any, res) => {
+  app.post("/api/entity-history/changes/:changeId/correct", ...auth, requireTenant, requireAnyPermission(["approve_plans", "microplans.approve", "manage_users"]), async (req: any, res) => {
     try {
       const changeId = parseInt(req.params.changeId);
       const userId = req.user?.claims?.sub || req.dbUser?.id;

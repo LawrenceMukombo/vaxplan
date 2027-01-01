@@ -116,7 +116,11 @@ stockRouter.get("/ledger", ...auth, async (req: any, res) => {
 });
 
 // POST /api/stock/transaction — Log a stock ledger card transaction (receipt, issue, loss, adjustment)
-stockRouter.post("/transaction", isAuthenticated, requireTenant, loadRole, async (req: any, res) => {
+stockRouter.post(
+  "/transaction",
+  ...auth,
+  requireAnyPermission(["manage_stock", "manage_session_plans"]),
+  async (req: any, res) => {
   try {
     const rawExp = req.body.expiryDate;
     const cleanExp = rawExp && !isNaN(new Date(rawExp).getTime()) ? new Date(rawExp) : new Date("2099-12-31T00:00:00.000Z");
@@ -180,7 +184,7 @@ stockRouter.post("/transaction", isAuthenticated, requireTenant, loadRole, async
 stockRouter.post(
   "/transfer",
   ...auth,
-  requireAnyPermission(["stock:manage", "stock:edit", "stock:create", "admin:all"]),
+  requireAnyPermission(["manage_stock", "manage_session_plans"]),
   async (req: any, res) => {
   try {
     const transferSchema = z.object({
@@ -255,7 +259,11 @@ stockRouter.post(
 });
 
 // POST /api/stock/import — Bulk import stock ledger transactions from CSV / JSON
-stockRouter.post("/import", isAuthenticated, requireTenant, loadRole, async (req: any, res) => {
+stockRouter.post(
+  "/import",
+  ...auth,
+  requireAnyPermission(["manage_stock"]),
+  async (req: any, res) => {
   try {
     const { rows = [], defaultFacilityId } = req.body;
     if (!Array.isArray(rows) || rows.length === 0) {
@@ -469,7 +477,11 @@ stockRouter.post("/import", isAuthenticated, requireTenant, loadRole, async (req
 });
 
 // DELETE /api/stock/transaction/:id — Revert/delete a stock card entry
-stockRouter.delete("/transaction/:id", isAuthenticated, requireTenant, async (req: any, res) => {
+stockRouter.delete(
+  "/transaction/:id",
+  ...auth,
+  requireAnyPermission(["manage_stock"]),
+  async (req: any, res) => {
   try {
     const id = parseInt(req.params.id);
     if (isNaN(id)) return res.status(400).json({ message: "Invalid transaction ID" });

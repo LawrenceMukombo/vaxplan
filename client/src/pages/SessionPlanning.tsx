@@ -600,7 +600,7 @@ export default function SessionPlanning({
         lng,
       });
       const json: any = await (res as any).json?.() ?? res;
-      setCreateProximity({ nearby: json?.nearby ?? [], reason: json?.reason });
+      setCreateProximity({ nearby: json?.nearbySessions ?? json?.nearby ?? [], reason: json?.warnings?.[0]?.message ?? json?.reason });
     } catch (e: any) {
       setCreateProximity({ nearby: [], reason: e?.message ?? "Proximity check failed." });
     } finally {
@@ -1013,14 +1013,11 @@ export default function SessionPlanning({
     const payload = {
       name: editName,
       sessionType: editSessionType,
-      quarter: editQuarter,
-      year: editYear,
       targetPopulation: editTargetPop,
       transportMode: editTransportMode,
       status: editStatus,
       humanResources: editHR,
       keyStakeholders: editStakeholders,
-      facilityId: editFacilityId,
       // Task #211 — Allow planners to (re)classify outreach purpose from the
       // edit dialog. Empty string maps to null so the column can be cleared.
       outreachPurpose: editOutreachPurpose === "" ? null : editOutreachPurpose,
@@ -1322,7 +1319,7 @@ export default function SessionPlanning({
               <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </Button>
-          {item.status !== "completed" && item.status !== "cancelled" && (
+          {item.status !== "completed" && item.status !== "conducted" && item.status !== "cancelled" && (
             <Button
               size="sm"
               variant="ghost"
@@ -1377,6 +1374,20 @@ export default function SessionPlanning({
       // planner sees the closure-of-loop number for the session they just
       // closed out. For sessions without attached villages, or for offline
       // queued submissions, fall through to the regular toast-and-close path.
+      // Task #106: surface unmapped antigen warning before any early return.
+      const unmapped: string[] = Array.isArray(res?.unmappedAntigenCodes)
+        ? res.unmappedAntigenCodes
+        : [];
+      if (unmapped.length > 0) {
+        toast({
+          title: "Some vaccines weren't recognised",
+          description:
+            `These codes are not in your current schedule and were saved as "unmapped": ` +
+            `${unmapped.join(", ")}. Refresh the app or sync your vaccine schedule so future ` +
+            `sessions record them correctly.`,
+          variant: "destructive",
+        });
+      }
       if (
         !res?.queued &&
         markDoneSession &&
@@ -1398,23 +1409,6 @@ export default function SessionPlanning({
         // Leave markDoneSession set so the dialog stays open while the summary
         // view is shown; closing the summary clears both.
         return;
-      }
-      // Task #106: when the server reports antigen codes outside the tenant's
-      // configured vaccine schedule, surface a warning so the health worker
-      // knows those counts went into an "unmapped" bucket and a sync/refresh
-      // is needed.
-      const unmapped: string[] = Array.isArray(res?.unmappedAntigenCodes)
-        ? res.unmappedAntigenCodes
-        : [];
-      if (unmapped.length > 0) {
-        toast({
-          title: "Some vaccines weren't recognised",
-          description:
-            `These codes are not in your current schedule and were saved as "unmapped": ` +
-            `${unmapped.join(", ")}. Refresh the app or sync your vaccine schedule so future ` +
-            `sessions record them correctly.`,
-          variant: "destructive",
-        });
       }
       setMarkDoneSession(null);
       setVaccinatedCounts({});
@@ -1449,7 +1443,7 @@ export default function SessionPlanning({
         excludeSessionId: plan.id,
       });
       const json: any = await (res as any).json?.() ?? res;
-      setProximityWarning({ nearby: json?.nearby ?? [], reason: json?.reason });
+      setProximityWarning({ nearby: json?.nearbySessions ?? json?.nearby ?? [], reason: json?.warnings?.[0]?.message ?? json?.reason });
       setProximityCheckedKey(`${facilityId}:${villageIds.join(",")}`);
     } catch (e: any) {
       setProximityWarning({ nearby: [], reason: e?.message ?? "Check failed." });

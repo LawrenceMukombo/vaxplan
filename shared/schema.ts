@@ -3220,7 +3220,7 @@ export const insertColdChainEquipmentSchema = createInsertSchema(coldChainEquipm
   updatedAt: true,
 }).extend({
   equipmentType: z.enum([
-    "refrigerator", "freezer", "icm", "cold_box", "vaccine_carrier",
+    "refrigerator", "solar_direct_drive_refrigerator", "freezer", "icm", "cold_box", "vaccine_carrier",
     "generator", "temperature_logger", "other",
   ]),
   condition: z.enum([

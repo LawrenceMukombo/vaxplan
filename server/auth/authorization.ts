@@ -209,7 +209,8 @@ export function hasPermission(
   const permissionsSet = new Set<Permission>();
   // Updated Code: Resolve dynamically from the tenantRolesCache if available,
   // falling back gracefully to standard ROLE_PERMISSIONS definitions.
-  const cachedRoles = user.tenantId ? tenantRolesCache.get(user.tenantId) : null;
+  const cacheTenantId = context?.activeTenantId || user.tenantId;
+  const cachedRoles = cacheTenantId ? tenantRolesCache.get(cacheTenantId) : null;
   activeRoles.forEach((roleName) => {
     const rolePerms = (cachedRoles && cachedRoles[roleName]) || ROLE_PERMISSIONS[roleName] || [];
     rolePerms.forEach((p) => addPermissionWithAliases(permissionsSet, String(p)));
@@ -271,16 +272,34 @@ export function hasPermission(
         return false;
       }
     } else {
-      // Fallback to legacy single-hierarchy columns on the user record
+      // Fallback to legacy single-hierarchy columns on the user record,
+      // capped by role granularity so a facility user with provinceId set
+      // cannot access every facility in the province.
+      const isProvincialRole = activeRoles.some((r) =>
+        ["provincial_coordinator", "provincial_partner"].includes(String(r)),
+      );
+      const isDistrictRole = activeRoles.some((r) =>
+        ["district_manager", "district_epi_officer", "district_partner"].includes(String(r)),
+      );
       let isLegacyAllowed = false;
 
       if (context.facilityId && user.facilityId && Number(user.facilityId) === Number(context.facilityId)) {
         isLegacyAllowed = true;
       }
-      if (context.districtId && user.districtId && Number(user.districtId) === Number(context.districtId)) {
+      if (
+        (isDistrictRole || isProvincialRole || !user.facilityId) &&
+        context.districtId &&
+        user.districtId &&
+        Number(user.districtId) === Number(context.districtId)
+      ) {
         isLegacyAllowed = true;
       }
-      if (context.provinceId && user.provinceId && Number(user.provinceId) === Number(context.provinceId)) {
+      if (
+        (isProvincialRole || (!user.facilityId && !user.districtId)) &&
+        context.provinceId &&
+        user.provinceId &&
+        Number(user.provinceId) === Number(context.provinceId)
+      ) {
         isLegacyAllowed = true;
       }
 

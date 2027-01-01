@@ -280,7 +280,7 @@ export default function DqaWorkspace() {
       { id: "hf-5", name: "Western Peri-Urban Clinic", population: 18900 },
       { id: "hf-6", name: "Highlands Outreach Hub", population: 9100 },
     ];
-  }, [facilities]);
+  }, [scopedFacilities]);
 
   const ppsResult = useMemo(
     () => computePpsClusterSample(ppsCandidates, ppsSampleSize, ppsSeed),

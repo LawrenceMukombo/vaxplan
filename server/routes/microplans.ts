@@ -14,6 +14,7 @@ import {
   monthlyReports,
   facilityStaff,
   communityHealthVolunteers,
+  chvProfiles,
   coldChainEquipment,
   planningEvidenceRecords,
   insertMicroplanSchema,
@@ -707,7 +708,7 @@ export function registerMicroplanRoutes(app: Express) {
         String(req.dbUser?.role || ""),
         ...(Array.isArray(req.dbUser?.roles) ? req.dbUser.roles.map(String) : []),
       ]);
-      if (!requiredRole[level] || !reviewerRoles.has(requiredRole[level])) {
+      const isHigherOverride = Boolean(req.dbUser?.isPlatformAdmin) || reviewerRoles.has("national_admin"); if (!isHigherOverride && (!requiredRole[level] || !reviewerRoles.has(requiredRole[level]))) {
         return res.status(403).json({ message: `Only the assigned ${level} reviewer may review this stage.` });
       }
       const comment = String(req.body?.comment ?? "").trim().slice(0, 4000);
@@ -760,7 +761,7 @@ export function registerMicroplanRoutes(app: Express) {
         String(req.dbUser?.role || ""),
         ...(Array.isArray(req.dbUser?.roles) ? req.dbUser.roles.map(String) : []),
       ]);
-      if (!requiredRole[level] || !reviewerRoles.has(requiredRole[level])) {
+      const isHigherOverride = Boolean(req.dbUser?.isPlatformAdmin) || reviewerRoles.has("national_admin"); if (!isHigherOverride && (!requiredRole[level] || !reviewerRoles.has(requiredRole[level]))) {
         return res.status(403).json({ message: `Only the assigned ${level} reviewer may review this stage.` });
       }
       const comment = String(req.body?.comment ?? "All 11 microplan steps reviewed and verified.").trim().slice(0, 4000);
@@ -965,16 +966,32 @@ export function registerMicroplanRoutes(app: Express) {
       const staffCount = Number(staffRecords[0]?.count || 0);
 
       // 6. Community Health Volunteers (CHVs) check
-      const chvRecords = await db
-        .select({ count: dsql<number>`count(*)` })
-        .from(communityHealthVolunteers)
-        .where(
-          and(
-            eq(communityHealthVolunteers.facilityId, facilityId),
-            eq(communityHealthVolunteers.tenantId, tenantId)
-          )
-        );
-      const chvCount = Number(chvRecords[0]?.count || 0);
+      // Query BOTH the primary chvProfiles table (Facilities → Community Workers tab)
+      // AND the legacy communityHealthVolunteers table (Campaign CHV tab).
+      // Users register CHVs through the Facilities page which writes to chv_profiles.
+      const [chvProfileRecords, legacyChvRecords] = await Promise.all([
+        db
+          .select({ count: dsql<number>`count(*)` })
+          .from(chvProfiles)
+          .where(
+            and(
+              eq(chvProfiles.facilityId, facilityId),
+              eq(chvProfiles.tenantId, tenantId)
+            )
+          ),
+        db
+          .select({ count: dsql<number>`count(*)` })
+          .from(communityHealthVolunteers)
+          .where(
+            and(
+              eq(communityHealthVolunteers.facilityId, facilityId),
+              eq(communityHealthVolunteers.tenantId, tenantId)
+            )
+          ),
+      ]);
+      const chvProfileCount = Number(chvProfileRecords[0]?.count || 0);
+      const legacyChvCount = Number(legacyChvRecords[0]?.count || 0);
+      const chvCount = chvProfileCount + legacyChvCount;
 
       // 7. Cold Chain Equipment check
       const coldChainRecords = await db
@@ -1046,10 +1063,10 @@ export function registerMicroplanRoutes(app: Express) {
           label: "Community Health Volunteers (CHVs)",
           status: chvCount > 0 ? "ready" : "warning",
           message: chvCount > 0
-            ? `${chvCount} Community Health Volunteer(s) catalogued.`
-            : "No CHVs or community mobilizers registered. Mobilization and outreach in Step 7 will need manual assignment.",
+            ? `${chvProfileCount > 0 ? chvProfileCount : legacyChvCount} Community Health Volunteer(s) registered in the directory.`
+            : "No CHVs or community mobilizers registered. Go to Facilities → Community Workers tab to register CHVs for this facility.",
           actionLabel: "Register CHVs",
-          actionHref: `/facilities?facilityId=${facilityId}`,
+          actionHref: `/facilities?tab=community-workers&facilityId=${facilityId}`,
         },
         {
           key: "coldchain",

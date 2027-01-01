@@ -43,7 +43,7 @@ import {
   chvProfiles,
   facilityStaff,
 } from "@shared/schema";
-import { eq, and, gt, sql, inArray } from "drizzle-orm";
+import { eq, and, gt, sql, inArray, or, isNull } from "drizzle-orm";
 import { canonicalizePerAntigen, normalizeStockVaccineName } from "@shared/vaccineSchedule";
 import { checkProximityAndPopulation } from "./proximityCheck";
 import { classifySyncMutationRoute } from "./syncMutationRoute";
@@ -257,7 +257,7 @@ export async function pullChanges(
     safeQuery("districts", () => db.select().from(districts).where(tenantFilter(districts))),
     safeQuery("llgs", () => db.select().from(llgs).where(tenantFilter(llgs))),
     safeQuery("facilities", () => db.select().from(facilities).where(tenantFilter(facilities))),
-    safeQuery("villages", () => db.select().from(villages).where(tenantFilter(villages))),
+    safeQuery("villages", () => db.select().from(villages).where(and(tenantFilter(villages), or(eq(villages.isActive, true), isNull(villages.isActive))))),
     safeQuery("clients", () =>
       db.select({
         client: clients,
@@ -302,6 +302,7 @@ export async function pullChanges(
     const firstVillage = await db
       .select({ id: villages.id, createdAt: villages.createdAt })
       .from(villages)
+      .where(tenantFilter(villages))
       .orderBy(villages.id)
       .limit(1);
     if (firstVillage.length > 0) {

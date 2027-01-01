@@ -564,7 +564,7 @@ usersRouter.patch(
   "/:id/staff-link",
   isAuthenticated,
   requireTenant,
-  requireAnyPermission(["users.edit", "manage_users", "staff.manage"]),
+  requireAnyPermission(["users.update", "manage_users", "staff.manage"]),
   async (req: any, res) => {
     try {
       const schema = z.object({ staffId: z.number().int().positive().nullable() });

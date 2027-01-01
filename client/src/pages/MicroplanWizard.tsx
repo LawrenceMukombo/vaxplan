@@ -3243,17 +3243,32 @@ export default function MicroplanWizard({ prePlanType }: MicroplanWizardProps = 
       const mpId = await ensureMicroplan(opts);
 
       if (step === 1) {
+        const prevStaffingRaw = (microplan as any)?.staffing;
+        const prevStaffingObj =
+          prevStaffingRaw && typeof prevStaffingRaw === "object" && !Array.isArray(prevStaffingRaw)
+            ? prevStaffingRaw
+            : {};
         const patch: Record<string, unknown> = {
-          staffing: { coverageReview: coverage, staffing: (microplan as any)?.staffing?.staffing ?? [] },
+          staffing: {
+            ...prevStaffingObj,
+            coverageReview: coverage,
+            staffing: prevStaffingObj.staffing ?? [],
+          },
         };
         // Always persist campaign metadata for SIA microplans; no-op for routine.
         if (planType === "campaign") {
           patch.campaignAntigen = campaignAntigen;
           patch.campaignTargetAge = campaignTargetAge;
           patch.campaignScope = campaignScope;
-          // Only store scope details when Sub-national or Targeted is selected.
+          const prevScope = (microplan as any)?.campaignScopeDetails ?? {};
+          const cadenceMeta = {
+            planningCadence: prevScope?.planningCadence ?? planningCadence,
+            periodNumber: prevScope?.periodNumber ?? periodNumber,
+          };
           patch.campaignScopeDetails =
-            campaignScope !== "National" ? campaignScopeDetails : null;
+            campaignScope !== "National"
+              ? { ...cadenceMeta, ...(campaignScopeDetails || {}) }
+              : cadenceMeta;
         }
         await patchMicroplan(mpId, patch);
       } else if (step === 2) {
@@ -3557,6 +3572,7 @@ export default function MicroplanWizard({ prePlanType }: MicroplanWizardProps = 
             quarter,
             year,
             scheduledDate: row.scheduledDate,
+            villageIds: (row as any).villageId ? [Number((row as any).villageId)] : [],
             status: "planned",
             approvalStatus: "draft",
           }));
@@ -3619,15 +3635,16 @@ export default function MicroplanWizard({ prePlanType }: MicroplanWizardProps = 
           const s = staffing[i];
           const sid = sessionIdMap[s.rowId];
           if (!sid) continue;
-          const t = transport[i];
+          const t = transport.find((tr) => tr.rowId === s.rowId) ?? transport[i];
+          const calRow = calendar.find((cr) => cr.rowId === s.rowId) ?? calendar[i];
           const existingId = nextIdMap[s.rowId];
           items.push({
             clientId: s.rowId,
             id: existingId ?? null,
             sessionPlanId: sid,
             dayNumber: 1,
-            sessionDate: calendar[i].scheduledDate,
-            communitiesVisited: [calendar[i].name],
+            sessionDate: calRow?.scheduledDate,
+            communitiesVisited: calRow?.name ? [calRow.name] : [],
             targetPopulation: parseInt(s.target || "0", 10),
             vaccinesRequired: {},
             vaccinatorsCount: s.vaccinator ? 1 : 0,

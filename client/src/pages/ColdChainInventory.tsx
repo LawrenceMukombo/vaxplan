@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "wouter";
+import { apiRequest } from "@/lib/queryClient";
 import {
   Snowflake, Thermometer, Wrench, AlertTriangle, CheckCircle2,
   Plus, Download, Upload, Search, Filter, RefreshCw, Building2,
@@ -40,7 +41,7 @@ import { DataTable } from "@/components/DataTable";
 
 // Types
 type EquipmentType =
-  | "refrigerator" | "freezer" | "icm" | "cold_box" | "vaccine_carrier"
+  | "refrigerator" | "solar_direct_drive_refrigerator" | "freezer" | "icm" | "cold_box" | "vaccine_carrier"
   | "generator" | "temperature_logger" | "other";
 
 type Condition =
@@ -86,6 +87,7 @@ interface ColdChainRow {
 
 const EQUIPMENT_TYPE_LABELS: Record<EquipmentType, string> = {
   refrigerator: "Refrigerator",
+  solar_direct_drive_refrigerator: "Solar Direct Drive (SDD) Refrigerator",
   freezer: "Freezer",
   icm: "Ice-Lined Refrigerator",
   cold_box: "Cold Box",
@@ -213,7 +215,7 @@ export default function ColdChainInventory() {
 
       return true;
     });
-  }, [rawEquipment, selectedProvinceId, selectedDistrictId, selectedEquipmentType, selectedCondition, selectedPowerSource, searchQuery]);
+  }, [rawEquipment, districtMap, selectedProvinceId, selectedDistrictId, selectedEquipmentType, selectedCondition, selectedPowerSource, searchQuery]);
 
   // Analytics Metrics
   const metrics = useMemo(() => {
@@ -241,11 +243,7 @@ export default function ColdChainInventory() {
   // Soft-Delete Mutation
   const deleteMutation = useMutation({
     mutationFn: async (item: ColdChainRow) => {
-      const res = await fetch(`/api/facilities/${item.facilityId}/cold-chain/${item.id}`, {
-        method: "DELETE",
-      });
-      if (!res.ok) throw new Error("Failed to delete cold chain item");
-      return res.json();
+      return await apiRequest("DELETE", `/api/facilities/${item.facilityId}/cold-chain/${item.id}`);
     },
     onSuccess: () => {
       toast({ title: "Deleted", description: "Equipment removed from active inventory." });
@@ -580,7 +578,7 @@ export default function ColdChainInventory() {
   ];
 
   return (
-    <div className="p-6 space-y-6 max-w-[1600px] mx-auto">
+    <div className="p-6 space-y-6 w-full">
       {/* ── HEADER & ACTIONS ────────────────────────────────────────────── */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b pb-4">
         <div>

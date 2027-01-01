@@ -19,16 +19,20 @@ function setCacheHeaders(res: any, seconds: number) {
   res.setHeader("Vary", "Cookie, x-tenant-id");
 }
 
+const locationIntelQuerySchema = z.object({
+  lat: z.coerce.number().min(-90).max(90),
+  lng: z.coerce.number().min(-180).max(180),
+  radiusKm: z.coerce.number().min(0.1).max(200).default(5),
+});
+
 // GET /api/gis/location-intelligence
 gisRouter.get("/location-intelligence", async (req: any, res) => {
   try {
-    const lat = parseFloat(req.query.lat as string);
-    const lng = parseFloat(req.query.lng as string);
-    const radiusKm = parseFloat(req.query.radiusKm as string) || 5;
-
-    if (isNaN(lat) || isNaN(lng)) {
-      return res.status(400).json({ message: "Valid lat and lng required." });
+    const parsed = locationIntelQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      return res.status(400).json({ message: "Valid lat (-90..90), lng (-180..180), and radiusKm (0.1..200) required." });
     }
+    const { lat, lng, radiusKm } = parsed.data;
 
     const tenantId = req.tenantId;
     const radiusMeters = radiusKm * 1000;
@@ -45,8 +49,8 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
       FROM facilities
       WHERE tenant_id = $3
         AND latitude IS NOT NULL AND longitude IS NOT NULL
-        AND latitude::float BETWEEN ($2 - ${degDelta}) AND ($2 + ${degDelta})
-        AND longitude::float BETWEEN ($1 - ${degDelta}) AND ($1 + ${degDelta})
+        AND latitude::float BETWEEN ($2 - $5) AND ($2 + $5)
+        AND longitude::float BETWEEN ($1 - $5) AND ($1 + $5)
         AND ST_DWithin(
           ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
           ST_SetSRID(ST_MakePoint(longitude::float, latitude::float), 4326)::geography,
@@ -56,7 +60,7 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
       LIMIT 10
     `;
 
-    // 2. Nearby Communities/Villages
+    // 2. Nearby Communities/Villages (bbox pre-filter + spatial distance)
     const commQuery = `
       SELECT
         id, name, total_catchment_population AS population, assigned_facility_id, is_hard_to_reach, latitude, longitude,
@@ -67,6 +71,8 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
       FROM villages
       WHERE tenant_id = $3
         AND latitude IS NOT NULL AND longitude IS NOT NULL
+        AND latitude::float BETWEEN ($2 - $5) AND ($2 + $5)
+        AND longitude::float BETWEEN ($1 - $5) AND ($1 + $5)
         AND ST_DWithin(
           ST_SetSRID(ST_MakePoint($1, $2), 4326)::geography,
           ST_SetSRID(ST_MakePoint(longitude::float, latitude::float), 4326)::geography,
@@ -88,6 +94,7 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
       FROM admin_boundaries b,
            LATERAL jsonb_array_elements(b.geojson->'features') AS feat
       WHERE b.tenant_id = $1
+        AND b.is_active = true
         AND ST_Contains(
           ST_SetSRID(ST_GeomFromGeoJSON(feat->>'geometry'), 4326),
           ST_SetSRID(ST_MakePoint($2, $3), 4326)
@@ -95,8 +102,8 @@ gisRouter.get("/location-intelligence", async (req: any, res) => {
     `;
 
     const [facilitiesRes, communitiesRes, adminRes] = await Promise.all([
-      pool.query(facQuery, [lng, lat, tenantId, radiusMeters]),
-      pool.query(commQuery, [lng, lat, tenantId, radiusMeters]),
+      pool.query(facQuery, [lng, lat, tenantId, radiusMeters, degDelta]),
+      pool.query(commQuery, [lng, lat, tenantId, radiusMeters, degDelta]),
       pool.query(adminQuery, [tenantId, lng, lat]),
     ]);
 

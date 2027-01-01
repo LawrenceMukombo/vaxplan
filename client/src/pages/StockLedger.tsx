@@ -663,7 +663,7 @@ export default function StockLedger() {
       const status = antigenStatusByName.get(normName);
       if (filterStockStatus === "low" && !status?.isLowStock) return false;
       if (filterStockStatus === "stockout" && !status?.isOutOfStock) return false;
-      if (filterStockStatus === "negative" && (tx.runningBalance ?? 0) < 0) return false;
+      if (filterStockStatus === "negative" && (tx.runningBalance ?? 0) >= 0) return false;
       if (filterStockStatus === "expired") {
         const { status: expStatus } = getExpiryStatus(tx.expiryDate);
         if (expStatus !== "expired") return false;
@@ -745,17 +745,10 @@ export default function StockLedger() {
       a.download = `stock_ledger_${Date.now()}.csv`;
       a.click();
     } else if (format === "xlsx") {
-      const headers = Object.keys(exportData[0] || {});
-      const csvRows = [
-        headers.join(","),
-        ...exportData.map(row => headers.map(h => `"${String(row[h as keyof typeof row]).replace(/"/g, '""')}"`).join(","))
-      ];
-      const blob = new Blob([csvRows.join("\n")], { type: "application/vnd.ms-excel" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `stock_ledger_${Date.now()}.xlsx`;
-      a.click();
+      const wb = XLSX.utils.book_new();
+      const ws = XLSX.utils.json_to_sheet(exportData);
+      XLSX.utils.book_append_sheet(wb, ws, "Stock Ledger");
+      XLSX.writeFile(wb, `stock_ledger_${Date.now()}.xlsx`);
     } else if (format === "pdf") {
       const printWindow = window.open("", "_blank");
       if (printWindow) {
@@ -939,10 +932,26 @@ export default function StockLedger() {
         : "Suggested transfer (batch near expiry)";
       // Atomic paired write — server records both issue and receipt in one DB
       // transaction so the ledger can't be left half-updated if anything fails.
+      const normAntigen = normalizeStockVaccineName(s.antigen || "");
+      const matchedTx = (allTransactions ?? []).find(
+        (tx: any) =>
+          tx.facilityId === s.sourceFacilityId &&
+          tx.batchNumber === s.batchNumber &&
+          Number(tx.productId) > 0,
+      );
+      const matchedProd = allCatalogueProducts.find(
+        (p) =>
+          normalizeStockVaccineName(p.name) === normAntigen ||
+          normalizeStockVaccineName(String(p.code || "")) === normAntigen,
+      );
+      const resolvedProductId = Number(matchedTx?.productId || matchedProd?.id || 0);
+      if (!resolvedProductId) {
+        throw new Error(`Could not resolve catalogue product ID for ${s.antigen}.`);
+      }
       await apiRequest("POST", "/api/stock/transfer", {
         sourceFacilityId: s.sourceFacilityId,
         destFacilityId: s.destFacilityId,
-        vaccineName: s.antigen,
+        productId: resolvedProductId,
         batchNumber: s.batchNumber,
         expiryDate: new Date(s.expiryDate).toISOString(),
         vvmStatus: 1,
@@ -959,7 +968,9 @@ export default function StockLedger() {
         next.add(suggestionKey(s));
         return next;
       });
-      queryClient.invalidateQueries({ queryKey: [`/api/stock/ledger`, { facilityId: null }] });
+      queryClient.invalidateQueries({
+        predicate: (q) => String(q.queryKey[0] ?? "").startsWith("/api/stock/ledger"),
+      });
       toast({
         title: "Transfer Logged",
         description: `Issued ${doses} ${s.antigen} doses (batch ${s.batchNumber}) and recorded the matching receipt.`,
@@ -1491,7 +1502,7 @@ export default function StockLedger() {
   };
 
   return (
-    <div className="p-6 space-y-6 max-w-[1600px] mx-auto">
+    <div className="p-6 space-y-6 w-full">
       {/* Top Header Section */}
       <div className="flex flex-col gap-4">
         <div className="flex items-center justify-between gap-4 flex-wrap">

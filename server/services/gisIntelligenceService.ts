@@ -177,14 +177,25 @@ export async function autoDelineateDistrictCatchments(tenantId: string, district
     clip_boundary AS (
       SELECT COALESCE(
         (
-          SELECT ST_Union(ST_GeomFromGeoJSON(
-            CASE
-              WHEN (geometry::jsonb ? 'geometry') THEN (geometry::jsonb -> 'geometry')::text
-              ELSE geometry::text
-            END
-          ))
-          FROM admin_boundaries
-          WHERE tenant_id = $1 AND (id = $2 OR name = (SELECT name FROM districts WHERE id = $2 AND tenant_id = $1 LIMIT 1))
+          SELECT ST_Union(ST_MakeValid(ST_SetSRID(ST_GeomFromGeoJSON(feat->>'geometry'), 4326)))
+          FROM admin_boundaries ab,
+               LATERAL jsonb_array_elements(
+                 CASE
+                   WHEN jsonb_typeof(ab.geojson->'features') = 'array' THEN ab.geojson->'features'
+                   ELSE '[]'::jsonb
+                 END
+               ) AS feat
+          WHERE ab.tenant_id = $1
+            AND ab.is_active = true
+            AND ab.admin_level = 2
+            AND feat->>'geometry' IS NOT NULL
+            AND LOWER(COALESCE(
+              feat->'properties'->>'shapeName',
+              feat->'properties'->>'ADM2_EN',
+              feat->'properties'->>'NAME_2',
+              feat->'properties'->>'name',
+              ''
+            )) = LOWER(COALESCE((SELECT name FROM districts WHERE id = $2 AND tenant_id = $1 LIMIT 1), ''))
         ),
         (SELECT ST_Expand(ST_Extent(pt), 0.12) FROM dist_facilities)
       ) AS geom
@@ -223,7 +234,7 @@ export async function autoDelineateDistrictCatchments(tenantId: string, district
           )
       ) AS village_count,
       (
-        SELECT COALESCE(SUM(COALESCE(vil.population, 0)), 0)::int
+        SELECT COALESCE(SUM(COALESCE(vil.gridded_population, 0)), 0)::int
         FROM villages vil
         WHERE vil.tenant_id = $1
           AND vil.latitude IS NOT NULL AND vil.longitude IS NOT NULL
@@ -275,7 +286,7 @@ export async function computeDistrictOutreachOptimization(
       v.name,
       v.latitude::double precision AS lat,
       v.longitude::double precision AS lng,
-      COALESCE(v.population, 120)::int AS population,
+      COALESCE(v.gridded_population, 120)::int AS population,
       COALESCE(v.is_hard_to_reach, false) AS is_htr,
       (
         SELECT MIN(
@@ -289,9 +300,9 @@ export async function computeDistrictOutreachOptimization(
           AND f.latitude IS NOT NULL AND f.longitude IS NOT NULL
       ) AS nearest_km
     FROM villages v
-    JOIN facilities df ON df.id = v.facility_id
+    LEFT JOIN facilities df ON df.id = v.assigned_facility_id
     WHERE v.tenant_id = $1
-      AND df.district_id = $2
+      AND (v.district_id = $2 OR df.district_id = $2)
       AND v.latitude IS NOT NULL AND v.longitude IS NOT NULL
     `,
     [tenantId, districtId],
@@ -336,13 +347,13 @@ export async function evaluateDistrictSeasonalAccessibility(
     SELECT
       v.id,
       v.name,
-      COALESCE(v.population, 0)::int AS population,
-      COALESCE(v.distance_from_facility_km::double precision, 5.0) AS distance_km,
+      COALESCE(v.gridded_population, 0)::int AS population,
+      COALESCE(v.distance_to_facility::double precision, 5.0) AS distance_km,
       COALESCE(v.is_hard_to_reach, false) AS is_htr,
       v.insecurity_level
     FROM villages v
-    JOIN facilities f ON f.id = v.facility_id
-    WHERE v.tenant_id = $1 AND f.district_id = $2
+    LEFT JOIN facilities f ON f.id = v.assigned_facility_id
+    WHERE v.tenant_id = $1 AND (v.district_id = $2 OR f.district_id = $2)
     ORDER BY distance_km DESC
     LIMIT 500
     `,
@@ -428,7 +439,7 @@ export async function generateMvtTile(
           SELECT
             v.id,
             v.name,
-            COALESCE(v.population, 0)::int AS population,
+            COALESCE(v.gridded_population, 0)::int AS population,
             COALESCE(v.is_hard_to_reach, false) AS is_hard_to_reach,
             ST_AsMVTGeom(
               ST_Transform(ST_SetSRID(ST_MakePoint(v.longitude::double precision, v.latitude::double precision), 4326), 3857),
@@ -491,6 +502,7 @@ export async function detectAndResolvePolygonCollisions(
       SELECT
         id,
         owner_type,
+        owner_id,
         created_at,
         ST_MakeValid(
           ST_SetSRID(
@@ -505,6 +517,8 @@ export async function detectAndResolvePolygonCollisions(
         ) AS geom
       FROM gis_polygons
       WHERE tenant_id = $1
+        AND is_active = true
+        AND status = 'active'
         AND geometry IS NOT NULL
     )
     SELECT
@@ -515,6 +529,7 @@ export async function detectAndResolvePolygonCollisions(
     JOIN valid_polys b
       ON a.id < b.id
      AND a.owner_type = b.owner_type
+     AND a.owner_id IS DISTINCT FROM b.owner_id
      AND ST_Intersects(a.geom, b.geom)
     WHERE ST_Area(ST_Intersection(a.geom, b.geom)::geography) > 100
       ${ownerFilterSql}

@@ -183,19 +183,39 @@ export default function LqasWorkspace() {
     setLots((prev) => (prev.length > 1 ? prev.filter((_, i) => i !== idx) : prev));
   };
 
+  const filteredSavedLqas = useMemo(() => {
+    const distById = new Map<number, any>();
+    for (const d of districts) distById.set(d.id, d);
+    return (savedLqas || []).filter((row: any) => {
+      if (geoDistrictId !== null && row.districtId !== geoDistrictId) return false;
+      if (geoProvinceId !== null) {
+        const d = row.districtId ? distById.get(row.districtId) : null;
+        if (!d || d.provinceId !== geoProvinceId) return false;
+      }
+      return true;
+    });
+  }, [savedLqas, districts, geoProvinceId, geoDistrictId]);
+
   const saveLqasMutation = useMutation({
     mutationFn: async (lotIdx: number) => {
       const lot = activeLots[lotIdx];
       const ev = batchSummary.evaluations[lotIdx];
+      const matchedDist = districts.find(
+        (d: any) =>
+          (geoDistrictId && d.id === geoDistrictId) ||
+          (lot.districtName && d.name?.toLowerCase() === lot.districtName.toLowerCase()),
+      );
       return await apiRequest("POST", "/api/sia/lqas", {
+        districtId: geoDistrictId ?? matchedDist?.id ?? null,
         campaignName,
         lotName: lot.lotName,
-        antigen: lot.antigen || antigen,
-        sampleSize: ev.sampledCount,
-        vaccinatedCount: ev.vaccinatedCount,
-        unvaccinatedCount: ev.unvaccinatedCount,
-        passThresholdPct: lot.targetPct ?? defaultTargetPct,
-        notes: `[${lot.protocol.toUpperCase()}] Decision rule d=${ev.decisionRuleUsed}. ${ev.recommendedAction}`,
+        assessmentType: lot.protocol === "who_rcm_20" ? "rca" : "lqas",
+        clustersSampled: lot.protocol === "who_sia_60" ? 6 : 1,
+        childrenSampled: ev.sampledCount,
+        childrenVaccinated: ev.vaccinatedCount,
+        decisionThresholdMaxUnvaccinated: ev.maxUnvaccinatedAllowed,
+        topMissedReasons: ev.qcFlags || [],
+        supervisorNotes: `[${lot.protocol.toUpperCase()}] Antigen: ${lot.antigen || antigen} · Decision rule d=${ev.decisionRuleUsed}. ${ev.recommendedAction}`,
       });
     },
     onSuccess: () => {
@@ -454,6 +474,10 @@ export default function LqasWorkspace() {
             <Table2 className="h-4 w-4" />
             3. Official LQAS Decision-Rule Table (n=12–30)
           </TabsTrigger>
+          <TabsTrigger value="history" className="gap-1.5">
+            <CheckCircle2 className="h-4 w-4" />
+            4. Saved LQAS History ({filteredSavedLqas.length})
+          </TabsTrigger>
         </TabsList>
 
         <TabsContent value="lots">
@@ -666,6 +690,61 @@ export default function LqasWorkspace() {
                   })}
                 </tbody>
               </table>
+            </CardContent>
+          </Card>
+        </TabsContent>
+
+        <TabsContent value="history">
+          <Card>
+            <CardHeader>
+              <CardTitle className="text-lg">Saved LQAS &amp; RCM Evaluations</CardTitle>
+              <CardDescription>
+                Persisted campaign lot evaluations filtered by the active administrative hierarchy.
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="overflow-x-auto">
+              {filteredSavedLqas.length === 0 ? (
+                <div className="py-8 text-center text-sm text-muted-foreground">
+                  No saved LQAS evaluations match the selected geographic filter yet.
+                </div>
+              ) : (
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="border-b bg-muted/40 text-left">
+                      <th className="p-2 font-semibold">Campaign</th>
+                      <th className="p-2 font-semibold">Lot / Supervision Area</th>
+                      <th className="p-2 font-semibold">Type</th>
+                      <th className="p-2 font-semibold text-right">Sampled</th>
+                      <th className="p-2 font-semibold text-right">Vaccinated</th>
+                      <th className="p-2 font-semibold text-right">Coverage</th>
+                      <th className="p-2 font-semibold">Status</th>
+                      <th className="p-2 font-semibold">Assessed</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y">
+                    {filteredSavedLqas.map((row: any) => (
+                      <tr key={row.id} className="hover:bg-muted/20">
+                        <td className="p-2 font-medium">{row.campaignName}</td>
+                        <td className="p-2">{row.lotName}</td>
+                        <td className="p-2 uppercase font-mono">{row.assessmentType || "lqas"}</td>
+                        <td className="p-2 text-right font-mono">{row.childrenSampled}</td>
+                        <td className="p-2 text-right font-mono">{row.childrenVaccinated}</td>
+                        <td className="p-2 text-right">
+                          <TrafficLightBadge value={Number(row.coveragePercent || 0)} />
+                        </td>
+                        <td className="p-2">
+                          <Badge variant={row.mopUpRequired ? "destructive" : "secondary"}>
+                            {String(row.passStatus || (row.mopUpRequired ? "fail" : "pass")).toUpperCase()}
+                          </Badge>
+                        </td>
+                        <td className="p-2 text-muted-foreground">
+                          {row.assessedAt ? new Date(row.assessedAt).toLocaleDateString() : "—"}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </CardContent>
           </Card>
         </TabsContent>

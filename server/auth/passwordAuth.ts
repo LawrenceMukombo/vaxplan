@@ -446,12 +446,15 @@ export function registerPasswordAuthRoutes(app: Express) {
         !!operatingTenantId &&
         target.tenantId === operatingTenantId;
 
+      if (!isSelf && target.isPlatformAdmin && !isPlatformAdmin) {
+        return res.status(403).json({ message: "Forbidden" });
+      }
       if (!isSelf && !isPlatformAdmin && !isAuthorizedNationalAdmin) {
         return res.status(403).json({ message: "Forbidden" });
       }
 
-      const hash = await hashPassword(newPassword);
       if (Buffer.byteLength(newPassword, "utf8") > MAX_PASSWORD_BYTES) { return res.status(400).json({ message: `Password must be at most ${MAX_PASSWORD_BYTES} bytes.` }); }
+      const hash = await hashPassword(newPassword);
       await db.update(users).set({ passwordHash: hash, updatedAt: new Date() }).where(eq(users.id, target.id));
       await revokeUserDeviceTokens(target.id);
 
@@ -507,9 +510,8 @@ export function registerPasswordAuthRoutes(app: Express) {
         return res.status(400).json({ message: `Password must be at least ${MIN_PASSWORD_LEN} characters.` });
       }
 
-      // Re-read from the DB to get the authoritative passwordHash.
-      const dbUser = await storage.getUserByEmail(String(caller.email || "").toLowerCase());
-      const existingHash = dbUser?.passwordHash || null;
+      // Use authenticated user's own DB record directly (avoids multi-tenant email collisions).
+      const existingHash = caller.passwordHash || null;
 
       if (existingHash) {
         if (!currentPassword) {

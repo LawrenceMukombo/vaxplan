@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Loader2, Printer, ArrowLeft, Calendar, ShieldCheck, MapPin, Syringe, ClipboardList, Wallet, FileText, Check, Square, Download, Layers, Truck, MessageSquare } from "lucide-react";
 import { useToast } from "@/hooks/use-toast";
-import { usePersistedBasemap, BASEMAP_CONFIGS } from "@/components/map/BasemapToggle";
+import { usePersistedBasemap, BASEMAP_CONFIGS, BasemapTileLayer } from "@/components/map/BasemapToggle";
 import {
   Select,
   SelectContent,

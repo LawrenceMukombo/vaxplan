@@ -338,27 +338,30 @@ function WorkflowStepper({ status }: WorkflowStepperProps) {
 // Helper to extract coordinates safely from jsonb coordinates.
 // Refactored to explicitly validate against NaN to prevent Leaflet infinite tile crashes.
 const getAdminCoordinates = (adminRecord: any): [number, number] | null => {
-  if (!adminRecord || !adminRecord.coordinates) return null;
+  if (!adminRecord) return null;
+  const directLat = Number(adminRecord.latitude ?? adminRecord.lat);
+  const directLng = Number(adminRecord.longitude ?? adminRecord.lng);
+  if (Number.isFinite(directLat) && Number.isFinite(directLng) && Math.abs(directLat) <= 90 && Math.abs(directLng) <= 180) {
+    return [directLat, directLng];
+  }
+  if (!adminRecord.coordinates) return null;
   try {
-    const coords = typeof adminRecord.coordinates === "string" 
-      ? JSON.parse(adminRecord.coordinates) 
+    const coords = typeof adminRecord.coordinates === "string"
+      ? JSON.parse(adminRecord.coordinates)
       : adminRecord.coordinates;
-    
+
     if (Array.isArray(coords) && coords.length === 2) {
-      const [c1, c2] = coords;
-      if (typeof c1 === "number" && typeof c2 === "number" && !isNaN(c1) && !isNaN(c2)) {
-        if (Math.abs(c1) < Math.abs(c2)) {
-          return [c1, c2];
-        } else {
-          return [c2, c1];
-        }
+      const nLng = Number(coords[0]);
+      const nLat = Number(coords[1]);
+      if (Number.isFinite(nLat) && Number.isFinite(nLng) && Math.abs(nLat) <= 90 && Math.abs(nLng) <= 180) {
+        return [nLat, nLng];
       }
     }
     if (coords.type === "Point" && Array.isArray(coords.coordinates)) {
       const [lng, lat] = coords.coordinates;
       const nLat = Number(lat);
       const nLng = Number(lng);
-      if (!isNaN(nLat) && !isNaN(nLng)) {
+      if (Number.isFinite(nLat) && Number.isFinite(nLng) && Math.abs(nLat) <= 90 && Math.abs(nLng) <= 180) {
         return [nLat, nLng];
       }
     }

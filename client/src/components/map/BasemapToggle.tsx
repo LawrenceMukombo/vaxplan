@@ -9,6 +9,7 @@ import {
   getEnabledBasemapProviders,
   getCartoKeyVersion,
   onCartoKeyChange,
+  isBasemapMissingApiKey,
   type BasemapProvider,
 } from "@/lib/gis/basemapRegistry";
 import { Button } from "@/components/ui/button";
@@ -118,9 +119,12 @@ export function BasemapSwitcher({
   onChange: (b: Basemap) => void;
   className?: string;
 }) {
+  const [, setKeyVer] = useState(() => getCartoKeyVersion());
+  useEffect(() => onCartoKeyChange(() => setKeyVer(getCartoKeyVersion())), []);
   const currentProvider = getBasemapProvider(basemap);
   const CurrentIcon = getIconForProvider(currentProvider);
   const enabledProviders = getEnabledBasemapProviders();
+  const missingKey = isBasemapMissingApiKey(currentProvider);
 
   return (
     <div
@@ -138,6 +142,11 @@ export function BasemapSwitcher({
           >
             <Layers className="h-3.5 w-3.5 text-primary" />
             <span>Basemap: {currentProvider.displayName}</span>
+            {missingKey && (
+              <span className="ml-1 rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-medium text-amber-700 dark:text-amber-300">
+                Key Needed
+              </span>
+            )}
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent

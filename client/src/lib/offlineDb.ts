@@ -845,9 +845,11 @@ export async function bulkSyncEntities<T extends { id: any; tenantId: string }>(
 ): Promise<void> {
   await offlineDb.transaction("rw", table, async () => {
     if (replaceTenantId) {
-      const currentKeys = await table.where("tenantId").equals(replaceTenantId).primaryKeys();
+      const currentRows = await table.where("tenantId").equals(replaceTenantId).toArray();
       const incomingKeys = new Set(rows.map((row) => String(row.id)));
-      const staleKeys = currentKeys.filter((key) => !incomingKeys.has(String(key)));
+      const staleKeys = currentRows
+        .filter((row: any) => !row?._localOnly && !incomingKeys.has(String(row.id)))
+        .map((row) => row.id);
       if (staleKeys.length) await table.bulkDelete(staleKeys as any[]);
     }
     if (rows.length) await table.bulkPut(rows);
